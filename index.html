@@ -62,6 +62,8 @@ input[type=range]{width:100%}
 #remote .big{font-size:22px;padding:22px 10px;border-radius:14px;width:100%}
 #remote .pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 #remote #rFix.on{background:#c2410c;border-color:#c2410c}
+#remote #rStart{background:#2f9e62;border-color:#2f9e62}
+#remote #rStart:disabled{background:#2a3947;border-color:#2a3947;color:#71828f}
 #remote #rState{text-align:center;font-size:15px;color:#c9d6e0;min-height:20px}
 #mate{font-size:12.5px;background:rgba(30,90,200,.85);border-radius:9px;padding:7px 10px;font-weight:600}
 #paused{position:absolute;top:45%;left:50%;transform:translate(-50%,-50%);background:rgba(12,18,24,.85);padding:12px 22px;border-radius:12px;font-size:20px;font-weight:700}
@@ -185,6 +187,7 @@ table.res td:last-child{text-align:right;font-weight:700;font-variant-numeric:ta
   <div><b id="rGrade">–</b><span>pendiente</span></div><div><b id="rSpd">–</b><span>km/h</span></div>
   <div><b id="rDist">–</b><span id="rDistL">km</span></div><div><b id="rTime">–</b><span>tiempo</span></div>
  </div>
+ <button id="rStart" class="big hidden">Empezar</button>
  <button id="rFix" class="big">Fijar potencia</button>
  <div class="pair"><button id="rMinus" class="big">−10 W</button><button id="rPlus" class="big">+10 W</button></div>
  <button id="rPause" class="big">Pausa</button>
@@ -783,7 +786,9 @@ const RM={peer:null,conns:[],code:'',isRemote:false,conn:null,last:0,
    const peer=this.peer=new Peer('ruta3d-m-'+this.code);
    peer.on('open',()=>{this.info('<span class="ok">Código del mando: <b style="font-size:19px;letter-spacing:.15em">'+this.code+'</b></span><br>En el móvil abre esta misma página, escribe el código en «Código del mando» y pulsa «Este dispositivo es el mando».');this.tag()});
    peer.on('connection',c=>{c.on('open',()=>{this.conns.push(c);this.info('<span class="ok">Mando conectado.</span> Código '+this.code+'.');this.tag();this.push(true)});
-    c.on('data',d=>{if(d&&d.k==='cmd') ergCmd(d.c)});
+    c.on('data',d=>{if(!d||d.k!=='cmd') return;
+     if(d.c==='start'){if(!st.run&&route&&!counting&&!waitIv&&!$('bStart').disabled) $('bStart').onclick();setTimeout(()=>RM.push(true),50)}
+     else ergCmd(d.c)});
     c.on('close',()=>{this.conns=this.conns.filter(x=>x!==c);this.tag()})});
    peer.on('error',e=>this.info('<span class="err">Error del mando:</span> '+(e.type==='unavailable-id'?'código ocupado, pulsa otra vez.':(e.type||e.message||e))));
    peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}});
@@ -792,7 +797,7 @@ const RM={peer:null,conns:[],code:'',isRemote:false,conn:null,last:0,
  tag(){const t=$('rmTag');t.classList.toggle('hidden',!this.peer||this.isRemote);t.textContent=this.conns.length?'Mando conectado':'Mando: código '+this.code},
  push(force){if(!this.conns.length) return;const now=performance.now();if(!force&&now-this.last<1000) return;this.last=now;
   const p=route&&st.run?at(st.s):null;
-  const o={k:'st',run:st.run,auto:st.auto,paused:st.paused,p:Math.round(st.power),hr:HR.connected?HR.bpm:0,g:p?p.g*100:0,v:st.v*3.6,s:st.s,len:route?route.len:0,t:st.t,erg:st.erg,bt:BT.connected};
+  const o={k:'st',run:st.run,auto:st.auto,paused:st.paused,p:Math.round(st.power),hr:HR.connected?HR.bpm:0,g:p?p.g*100:0,v:st.v*3.6,s:st.s,len:route?route.len:0,t:st.t,erg:st.erg,bt:BT.connected,ready:!!route&&!st.run&&!counting&&!waitIv&&!$('bStart').disabled,wait:counting||!!waitIv,rn:route?route.name:'',btn:$('bStart').textContent};
   for(const c of this.conns){try{c.open&&c.send(o)}catch(e){}}},
  async join(){const code=$('rmCode').value.trim();
   if(!/^\d{4}$/.test(code)){this.info('<span class="warn">Escribe el código de 4 cifras que aparece en el ordenador.</span>');return}
@@ -806,7 +811,10 @@ const RM={peer:null,conns:[],code:'',isRemote:false,conn:null,last:0,
    peer.on('error',e=>{$('rState').innerHTML='<span class="err">'+(e.type==='peer-unavailable'?'No hay ningún ordenador con ese código.':'Error: '+(e.type||e.message||e))+'</span>'});
   }catch(e){this.exitRemote();this.info('<span class="err">No se pudo conectar:</span> '+(e.message||e))}},
  send(c){if(this.conn&&this.conn.open) this.conn.send({k:'cmd',c})},
- show(d){$('rPow').textContent=d.p;$('rHr').textContent=d.hr||'–';$('rGrade').textContent=fmt(d.g)+' %';$('rSpd').textContent=fmt(d.v);
+ show(d){const rs=$('rStart');rs.classList.toggle('hidden',d.run);rs.disabled=!d.ready;
+  rs.textContent=d.wait?'Saliendo…':(d.ready?(d.btn&&d.btn.indexOf('Salir')===0?d.btn:'Empezar: '+d.rn):'Carga una ruta en el ordenador');
+  for(const id of ['rFix','rMinus','rPlus','rPause']) $(id).classList.toggle('hidden',!d.run);
+  $('rPow').textContent=d.p;$('rHr').textContent=d.hr||'–';$('rGrade').textContent=fmt(d.g)+' %';$('rSpd').textContent=fmt(d.v);
   $('rDist').textContent=fmt(d.s/1000,2);$('rDistL').textContent='de '+fmt(d.len/1000,1)+' km';$('rTime').textContent=hms(d.t);
   const on=d.erg!==null&&d.erg!==undefined;$('rFix').textContent=on?'Soltar potencia ('+d.erg+' W)':'Fijar potencia';$('rFix').classList.toggle('on',on);
   $('rMinus').disabled=$('rPlus').disabled=!on||!d.run;$('rFix').disabled=$('rPause').disabled=!d.run||d.auto;
@@ -961,6 +969,7 @@ $('eFix').onclick=()=>ergCmd('fix');$('eMinus').onclick=()=>ergCmd('-');$('ePlus
 $('bRmHost').onclick=()=>RM.host();$('bRmJoin').onclick=()=>RM.join();
 $('rFix').onclick=()=>RM.send('fix');$('rMinus').onclick=()=>RM.send('-');$('rPlus').onclick=()=>RM.send('+');$('rPause').onclick=()=>RM.send('pause');
 $('rExit').onclick=()=>RM.exitRemote();
+$('rStart').onclick=()=>RM.send('start');
 $('bAuto').onclick=()=>start(true);
 const setAuto=dv=>{st.autoV=clamp(st.autoV+dv,10,200);$('aV').textContent=st.autoV+' km/h'};
 $('aMinus').onclick=()=>setAuto(-10);$('aPlus').onclick=()=>setAuto(10);
