@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Metrovalencia – Trenes en el mapa (estimado por horario)</title>
+<link rel="stylesheet" href="vendor/leaflet.css">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1d2733}
+#app{display:flex;height:100%}
+#side{width:310px;flex:none;display:flex;flex-direction:column;background:#fff;border-right:1px solid #d5dbe1;z-index:500}
+#map{flex:1;min-width:0}
+header{padding:12px 14px;background:#1d2733;color:#fff}
+header h1{font-size:16px;margin:0 0 2px}
+header .clock{font-size:22px;font-variant-numeric:tabular-nums;font-weight:600}
+header .sub{font-size:12px;color:#aab6c3}
+.warn{background:#fff3cd;color:#664d03;border-bottom:1px solid #f0d98a;padding:8px 14px;font-size:12px;line-height:1.4}
+.ctl{padding:10px 14px;border-bottom:1px solid #e6eaee;font-size:13px}
+.ctl label{display:block;margin-bottom:4px;font-weight:600}
+.ctl input[type=time],.ctl input[type=search]{width:100%;padding:6px 8px;border:1px solid #c4ccd4;border-radius:6px;font:inherit}
+.ctl .row{display:flex;gap:6px;align-items:center}
+.ctl button{font:inherit;padding:6px 10px;border:1px solid #c4ccd4;background:#f4f6f8;border-radius:6px;cursor:pointer}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.chip{min-width:30px;text-align:center;padding:3px 7px;border-radius:12px;font-weight:700;font-size:12px;cursor:pointer;border:2px solid transparent;color:#fff;user-select:none}
+.chip.off{opacity:.3}
+#count{padding:8px 14px;font-size:12px;color:#51606f;border-bottom:1px solid #e6eaee}
+#list{flex:1;overflow:auto}
+.item{display:flex;gap:8px;align-items:center;padding:7px 14px;border-bottom:1px solid #eef1f4;cursor:pointer;font-size:12.5px}
+.item:hover{background:#f4f8fc}
+.badge{flex:none;min-width:26px;text-align:center;border-radius:5px;color:#fff;font-weight:700;padding:2px 4px}
+.item small{display:block;color:#6b7a89}
+footer{padding:8px 14px;font-size:11px;color:#6b7a89;border-top:1px solid #e6eaee}
+.train{width:26px;height:26px;border-radius:50%;border:2px solid #fff;color:#fff;font-weight:700;font-size:12px;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+.leaflet-div-icon{background:none;border:none}
+@media(max-width:760px){#app{flex-direction:column-reverse}#side{width:100%;height:42%;border-right:none;border-top:1px solid #d5dbe1}}
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <header>
+      <h1>Metrovalencia · trenes en el mapa</h1>
+      <div class="clock" id="clock">--:--:--</div>
+      <div class="sub" id="dayinfo"></div>
+    </header>
+    <div class="warn"><b>Posición ESTIMADA por horario</b> (GTFS teórico de FGV). No es GPS real: no refleja retrasos, incidencias ni cambios de servicio.</div>
+    <div class="ctl">
+      <label for="sim">Ver a otra hora</label>
+      <div class="row"><input type="time" id="sim" step="60"><button id="live">Ahora</button></div>
+      <div class="chips" id="chips"></div>
+    </div>
+    <div class="ctl"><input type="search" id="q" placeholder="Buscar destino o estación…"></div>
+    <div id="count"></div>
+    <div id="list"></div>
+    <footer id="src"></footer>
+  </aside>
+  <div id="map"></div>
+</div>
+<script src="vendor/leaflet.js"></script>
+<script>
+(async function(){
+const D = await (await fetch('data.json')).json();
+document.getElementById('src').textContent = 'Datos: ' + D.source + '. Mapa © OpenStreetMap.';
+
+/* ---------- geometría (misma proyección plana que tools/build_data.py) ---------- */
+const KX = 111320*Math.cos(39.47*Math.PI/180), KY = 110540;
+const shapeCum = D.shapes.map(pts=>{const c=[0];for(let i=1;i<pts.length;i++){
+  c.push(c[i-1]+Math.hypot((pts[i][1]-pts[i-1][1])*KX,(pts[i][0]-pts[i-1][0])*KY));}return c;});
+function pointAt(sh, dist){
+  const pts=D.shapes[sh], cum=shapeCum[sh];
+  if(dist<=0) return {lat:pts[0][0],lon:pts[0][1],brg:bearing(pts[0],pts[1])};
+  const last=cum.length-1;
+  if(dist>=cum[last]) return {lat:pts[last][0],lon:pts[last][1],brg:bearing(pts[last-1],pts[last])};
+  let lo=0,hi=last; while(hi-lo>1){const m=(lo+hi)>>1; if(cum[m]<=dist) lo=m; else hi=m;}
+  const t=(dist-cum[lo])/((cum[hi]-cum[lo])||1);
+  return {lat:pts[lo][0]+(pts[hi][0]-pts[lo][0])*t, lon:pts[lo][1]+(pts[hi][1]-pts[lo][1])*t, brg:bearing(pts[lo],pts[hi])};
+}
+function bearing(a,b){return Math.atan2((b[1]-a[1])*KX,(b[0]-a[0])*KY)*180/Math.PI;}
+
+/* ---------- tiempo (Europe/Madrid) ---------- */
+const fmt = new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Madrid',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+function madridNow(){
+  const p={}; fmt.formatToParts(new Date()).forEach(x=>p[x.type]=x.value);
+  return {date:p.year+p.month+p.day, secs:(+p.hour)*3600+(+p.minute)*60+(+p.second)};
+}
+function prevDate(d){const t=Date.UTC(+d.slice(0,4),+d.slice(4,6)-1,+d.slice(6,8))-864e5;const x=new Date(t);
+  return x.getUTCFullYear()+String(x.getUTCMonth()+1).padStart(2,'0')+String(x.getUTCDate()).padStart(2,'0');}
+const hhmm=s=>{s=Math.round(s);const h=Math.floor(s/3600)%24,m=Math.floor(s%3600/60);return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');};
+const hhmmss=s=>hhmm(s)+':'+String(Math.floor(s%60)).padStart(2,'0');
+
+/* ---------- viajes por servicio ---------- */
+const bySvc = new Map();
+D.trips.forEach(t=>{ if(!bySvc.has(t[2])) bySvc.set(t[2],[]); bySvc.get(t[2]).push(t); });
+const dur = D.patterns.map(p=>p.a[p.a.length-1]);
+
+/* líneas (agrupadas por número) y color */
+const lineColor={}; D.routes.forEach(r=>{ if(!lineColor[r[0]]) lineColor[r[0]]=r[2]; });
+const lineNames=Object.keys(lineColor).sort((a,b)=>a-b);
+const enabled=new Set(lineNames);
+
+/* ---------- mapa ---------- */
+const map=L.map('map',{zoomControl:true}).setView([39.47,-0.376],12);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+
+// trazado: color de la línea del primer viaje que usa cada shape
+const shapeLine={}; D.trips.forEach(t=>{const sh=D.patterns[t[3]].sh; if(!(sh in shapeLine)) shapeLine[sh]=D.routes[t[1]][0];});
+D.shapes.forEach((pts,i)=>L.polyline(pts,{color:lineColor[shapeLine[i]]||'#888',weight:4,opacity:.55}).addTo(map));
+D.stops.forEach(s=>L.circleMarker([s[1],s[2]],{radius:3,color:'#333',weight:1,fillColor:'#fff',fillOpacity:1})
+  .bindTooltip(s[0]).addTo(map));
+
+/* ---------- chips ---------- */
+const chips=document.getElementById('chips');
+lineNames.forEach(n=>{const c=document.createElement('span');c.className='chip';c.textContent=n;c.style.background=lineColor[n];
+  c.onclick=()=>{enabled.has(n)?enabled.delete(n):enabled.add(n);c.classList.toggle('off',!enabled.has(n));tick();};chips.appendChild(c);});
+
+/* ---------- estado ---------- */
+let simSecs=null; // null = tiempo real
+const sim=document.getElementById('sim');
+sim.onchange=()=>{ if(sim.value){const [h,m]=sim.value.split(':');simSecs=(+h)*3600+(+m)*60;} else simSecs=null; tick(); };
+document.getElementById('live').onclick=()=>{simSecs=null;sim.value='';tick();};
+let simStart=0;
+document.getElementById('q').oninput=()=>tick();
+
+const markers=new Map(); // trip_id -> marker
+let selected=null;
+
+function trainsAt(date, secs){
+  const out=[];
+  const days=[[date,secs],[prevDate(date),secs+86400]]; // viajes que cruzan medianoche
+  for(const [d,s] of days){
+    for(const sv of (D.calendar[d]||[])){
+      for(const t of (bySvc.get(sv)||[])){
+        const el=s-t[4], p=D.patterns[t[3]];
+        if(el<0||el>dur[t[3]]) continue;
+        // localizar tramo
+        let i=0; while(i<p.a.length-1 && el>p.d[i]&&el>=p.a[i+1]) i++;
+        let dist,status,next;
+        if(el<=p.d[i] && el>=p.a[i]){dist=p.m[i];status='En estación';next=i;}
+        else{
+          const f=(el-p.d[i])/((p.a[i+1]-p.d[i])||1);
+          dist=p.m[i]+(p.m[i+1]-p.m[i])*Math.max(0,Math.min(1,f)); status='En marcha'; next=i+1;
+        }
+        out.push({id:t[0],line:D.routes[t[1]][0],head:t[5],pat:p,sh:p.sh,dist,status,next,
+                  eta:t[4]+p.a[next]-(d===date?0:86400),from:D.stops[p.s[status==='En marcha'?i:next]][0],
+                  nextName:D.stops[p.s[next]][0]});
+      }
+    }
+  }
+  return out;
+}
+
+function tick(){
+  const n=madridNow(); const secs=simSecs!==null?simSecs:n.secs;
+  document.getElementById('clock').textContent=hhmmss(secs);
+  document.getElementById('dayinfo').textContent=(simSecs!==null?'Simulado · ':'Tiempo real · ')+n.date.replace(/(\d{4})(\d\d)(\d\d)/,'$3/$2/$1');
+  const inCal=!!D.calendar[n.date];
+  let trains=trainsAt(n.date,secs).filter(t=>enabled.has(t.line));
+  const q=document.getElementById('q').value.trim().toLowerCase();
+  if(q) trains=trains.filter(t=>(t.head+' '+t.nextName+' '+t.from).toLowerCase().includes(q));
+
+  const seen=new Set();
+  trains.forEach(t=>{
+    const pos=pointAt(t.sh,t.dist); seen.add(t.id);
+    let m=markers.get(t.id);
+    const html=`<div class="train" style="background:${lineColor[t.line]}">${t.line}</div>`;
+    if(!m){m=L.marker([pos.lat,pos.lon],{icon:L.divIcon({html,className:'',iconSize:[26,26]})}).addTo(map);
+      m.on('click',()=>{selected=t.id;});markers.set(t.id,m);}
+    else m.setLatLng([pos.lat,pos.lon]);
+    m._t=t;
+    m.bindPopup(()=>{const x=m._t;return `<b>Línea ${x.line}</b> → ${x.head}<br>${x.status==='En estación'?'En estación: '+x.nextName:'Próxima parada: '+x.nextName+' ('+hhmm(x.eta)+')'}<br><small>Posición estimada por horario · viaje ${x.id}</small>`;});
+  });
+  for(const [id,m] of markers) if(!seen.has(id)){map.removeLayer(m);markers.delete(id);}
+
+  document.getElementById('count').textContent = inCal
+    ? `${trains.length} trenes en circulación (estimados)`
+    : 'La fecha está fuera del calendario del GTFS: sin datos de servicio.';
+  trains.sort((a,b)=>a.line.localeCompare(b.line,undefined,{numeric:true})||a.eta-b.eta);
+  const list=document.getElementById('list');
+  list.innerHTML=trains.slice(0,300).map(t=>`<div class="item" data-id="${t.id}"><span class="badge" style="background:${lineColor[t.line]}">${t.line}</span><div>→ ${t.head}<small>${t.status==='En estación'?'En ':'Próx.: '}${t.nextName} · ${hhmm(t.eta)}</small></div></div>`).join('');
+}
+document.getElementById('list').onclick=e=>{
+  const it=e.target.closest('.item'); if(!it) return; const m=markers.get(+it.dataset.id);
+  if(m){map.setView(m.getLatLng(),Math.max(map.getZoom(),14));m.openPopup();}
+};
+tick(); setInterval(tick,1000);
+})();
+</script>
+</body>
+</html>
