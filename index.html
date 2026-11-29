@@ -797,7 +797,7 @@ const RM={peer:null,conns:[],code:'',isRemote:false,conn:null,last:0,
  tag(){const t=$('rmTag');t.classList.toggle('hidden',!this.peer||this.isRemote);t.textContent=this.conns.length?'Mando conectado':'Mando: código '+this.code},
  push(force){if(!this.conns.length) return;const now=performance.now();if(!force&&now-this.last<1000) return;this.last=now;
   const p=route&&st.run?at(st.s):null;
-  const o={k:'st',run:st.run,auto:st.auto,paused:st.paused,p:Math.round(st.power),hr:HR.connected?HR.bpm:0,g:p?p.g*100:0,v:st.v*3.6,s:st.s,len:route?route.len:0,t:st.t,erg:st.erg,bt:BT.connected,ready:!!route&&!st.run&&!counting&&!waitIv&&!$('bStart').disabled,wait:counting||!!waitIv,rn:route?route.name:'',btn:$('bStart').textContent};
+  const R0=!st.run;const o={k:'st',run:st.run,auto:st.auto,paused:st.paused,p:R0?(BT.connected?Math.round(BT.power):0):Math.round(st.power),hr:HR.connected?HR.bpm:0,g:p?p.g*100:0,v:R0?0:st.v*3.6,s:R0?0:st.s,len:route?route.len:0,t:R0?0:st.t,erg:st.erg,bt:BT.connected,ready:!!route&&!st.run&&!counting&&!waitIv&&!$('bStart').disabled,wait:counting||!!waitIv,rn:route?route.name:'',btn:$('bStart').textContent};
   for(const c of this.conns){try{c.open&&c.send(o)}catch(e){}}},
  async join(){const code=$('rmCode').value.trim();
   if(!/^\d{4}$/.test(code)){this.info('<span class="warn">Escribe el código de 4 cifras que aparece en el ordenador.</span>');return}
