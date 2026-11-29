@@ -10,7 +10,20 @@
 html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1d2733}
 #app{display:flex;height:100%}
 #side{width:310px;flex:none;display:flex;flex-direction:column;background:#fff;border-right:1px solid #d5dbe1;z-index:500}
-#map{flex:1;min-width:0}
+#mapwrap{flex:1;min-width:0;position:relative}
+#map{position:absolute;inset:0}
+#bar{position:absolute;z-index:1000;top:10px;left:56px;right:10px;max-width:460px;background:#fff;border-radius:10px;box-shadow:0 2px 10px rgba(0,0,0,.35);padding:8px}
+.brow{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+.brow:last-of-type{margin-bottom:0}
+.brow .ic{font-size:18px;width:24px;text-align:center}
+.brow input{flex:1;min-width:0;padding:9px 10px;border:1px solid #c4ccd4;border-radius:7px;font:inherit;font-size:15px}
+.brow button{padding:9px 12px;border:1px solid #c4ccd4;background:#f4f6f8;border-radius:7px;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap}
+.brow button.pri{background:#2f7fd1;border-color:#2f7fd1;color:#fff;min-width:64px}
+#bar .msg{margin:6px 2px 0}
+.pin{font-size:26px;line-height:1;filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
+.you{background:#2f7fd1;color:#fff;font-weight:700;font-size:12px;border:2px solid #fff;border-radius:12px;padding:2px 8px;box-shadow:0 1px 4px rgba(0,0,0,.5);white-space:nowrap}
+.place{background:none;border:none;box-shadow:none;color:#5b6b7a;font-weight:600;font-size:11px;text-shadow:0 0 3px #fff,0 0 3px #fff}
+.place:before{display:none}
 header{padding:12px 14px;background:#1d2733;color:#fff}
 header h1{font-size:16px;margin:0 0 2px}
 header .clock{font-size:22px;font-variant-numeric:tabular-nums;font-weight:600}
@@ -48,7 +61,15 @@ header .sub{font-size:12px;color:#aab6c3}
 footer{padding:8px 14px;font-size:11px;color:#6b7a89;border-top:1px solid #e6eaee}
 .train{width:26px;height:26px;border-radius:50%;border:2px solid #fff;color:#fff;font-weight:700;font-size:12px;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.5)}
 .leaflet-div-icon{background:none;border:none}
-@media(max-width:760px){#app{flex-direction:column-reverse}#side{width:100%;height:42%;border-right:none;border-top:1px solid #d5dbe1}}
+@media(max-width:760px){#app{flex-direction:column-reverse}#side{width:100%;height:38%;border-right:none;border-top:1px solid #d5dbe1}#bar{left:10px;top:54px;padding:6px}
+  #side{height:46%}
+  header{display:flex;align-items:center;justify-content:space-between;padding:6px 12px}
+  header h1,header .sub{font-size:11px;margin:0}header .clock{font-size:16px}
+  .warn{padding:4px 12px;font-size:11px}
+  .tabs button{padding:6px}
+  #side>.ctl{padding:5px 12px}#side>.ctl label{display:inline;margin-right:6px}
+  #side>.ctl .row{display:inline-flex;width:70%}
+  footer{display:none}}
 </style>
 </head>
 <body>
@@ -66,17 +87,7 @@ footer{padding:8px 14px;font-size:11px;color:#6b7a89;border-top:1px solid #e6eae
       <div class="row"><input type="time" id="sim" step="60"><button id="live">Ahora</button></div>
     </div>
     <section id="planView" class="view">
-      <div class="ctl">
-        <label for="from">Origen</label>
-        <div class="row"><button id="gps" title="Usar la ubicación GPS del dispositivo">📍 Mi GPS</button>
-          <input type="search" id="from" list="stl" placeholder="o escribe tu estación más cercana" autocomplete="off"></div>
-        <div id="gpsmsg" class="msg"></div>
-        <label for="to" style="margin-top:10px">Destino (estación)</label>
-        <input type="search" id="to" list="stl" placeholder="¿A qué estación quieres ir?" autocomplete="off">
-        <datalist id="stl"></datalist>
-        <div class="row" style="margin-top:10px"><button id="go" class="pri">Buscar mejor ruta</button></div>
-        <div class="msg">También puedes pulsar una estación en el mapa y elegirla como origen o destino.</div>
-      </div>
+      <div class="ctl msg" id="hint">Escribe arriba dónde estás y a dónde vas, o usa «Mi GPS». También puedes tocar una estación en el mapa.</div>
       <div id="results"></div>
     </section>
     <section id="trainsView" class="view hidden">
@@ -87,7 +98,15 @@ footer{padding:8px 14px;font-size:11px;color:#6b7a89;border-top:1px solid #e6eae
     </section>
     <footer id="src"></footer>
   </aside>
-  <div id="map"></div>
+  <div id="mapwrap">
+    <div id="map"></div>
+    <div id="bar">
+      <div class="brow"><span class="ic">📍</span><input type="search" id="from" list="stl" placeholder="¿Dónde estás? (estación más cercana)" autocomplete="off"><button id="gps" title="Usar la ubicación GPS del dispositivo">Mi GPS</button></div>
+      <div class="brow"><span class="ic">🏁</span><input type="search" id="to" list="stl" placeholder="¿A dónde vas? (estación)" autocomplete="off"><button id="go" class="pri">Ir</button></div>
+      <datalist id="stl"></datalist>
+      <div id="gpsmsg" class="msg"></div>
+    </div>
+  </div>
 </div>
 <script src="vendor/leaflet.js"></script>
 <script>
@@ -135,6 +154,29 @@ const enabled=new Set(lineNames);
 const map=L.map('map',{zoomControl:true}).setView([39.47,-0.376],12);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
 
+/* mapa base dibujado (solo si no hay tiles de OSM, p. ej. en el artefacto) */
+const USE_BASEMAP=false;
+if(USE_BASEMAP){
+  map.createPane('base').style.zIndex=190;
+  const cv=L.canvas({pane:'base',padding:.3}), st=(c,w,o)=>({renderer:cv,color:c,weight:w,opacity:o||1,interactive:false,lineCap:'round',lineJoin:'round'});
+  fetch('basemap.json').then(r=>r.ok?r.json():null).then(B=>{
+    if(!B) return;
+    const grp={coast:L.polyline(B.coast||[],st('#8fbfe6',2.5)),
+      res:L.polyline(B.res||[],st('#ffffff',1.2)),
+      minor:L.polyline(B.minor||[],st('#ffffff',2)),
+      major:L.polyline(B.major||[],st('#f2d49b',3.2))};
+    grp.coast.addTo(map);grp.minor.addTo(map);grp.major.addTo(map);
+    const places=L.layerGroup(), small=L.layerGroup();
+    (B.places||[]).forEach(([n,la,lo,r])=>(r>=2?places:small).addLayer(L.marker([la,lo],{interactive:false,
+      icon:L.divIcon({className:'',iconSize:[0,0],html:`<div class="place" style="transform:translate(-50%,-50%);white-space:nowrap;font-size:${r>=3?13:11}px">${n}</div>`})})));
+    const z=()=>{const zm=map.getZoom();
+      zm>=14?grp.res.addTo(map):map.removeLayer(grp.res);
+      zm>=9?places.addTo(map):map.removeLayer(places);
+      zm>=12?small.addTo(map):map.removeLayer(small);};
+    map.on('zoomend',z);z();
+  }).catch(()=>{});
+}
+
 // trazado: color de la línea del primer viaje que usa cada shape
 const shapeLine={}; D.trips.forEach(t=>{const sh=D.patterns[t[3]].sh; if(!(sh in shapeLine)) shapeLine[sh]=D.routes[t[1]][0];});
 D.shapes.forEach((pts,i)=>L.polyline(pts,{color:lineColor[shapeLine[i]]||'#888',weight:4,opacity:.55}).addTo(map));
@@ -142,7 +184,7 @@ D.stops.forEach((s,i)=>L.circleMarker([s[1],s[2]],{radius:4,color:'#333',weight:
   .bindTooltip(s[0]).bindPopup(()=>{
     const d=document.createElement('div'); d.innerHTML=`<b>${s[0]}</b><br>`;
     [['Origen','from'],['Destino','to']].forEach(([lbl,id])=>{const b=document.createElement('button');b.textContent='Ir como '+lbl.toLowerCase();
-      b.style.cssText='margin:6px 4px 0 0;padding:4px 8px;cursor:pointer';b.onclick=()=>{document.getElementById(id).value=s[0];map.closePopup();showTab('plan');};d.appendChild(b);});
+      b.style.cssText='margin:6px 4px 0 0;padding:4px 8px;cursor:pointer';b.onclick=()=>{document.getElementById(id).value=s[0];map.closePopup();updatePins();};d.appendChild(b);});
     return d;}).addTo(map));
 
 /* ---------- chips ---------- */
@@ -301,7 +343,23 @@ function subpath(sh,d0,d1){
 }
 
 /* ---------- GPS / origen ---------- */
-let gps=null; const gpsmsg=document.getElementById('gpsmsg'), routeLayer=L.layerGroup().addTo(map);
+let gps=null; const gpsmsg=document.getElementById('gpsmsg'), routeLayer=L.layerGroup().addTo(map),
+  gpsLayer=L.layerGroup().addTo(map), pinLayer=L.layerGroup().addTo(map);
+L.DomEvent.disableClickPropagation(document.getElementById('bar'));
+const pinIcon=(emoji,lbl)=>L.divIcon({className:'',iconSize:[0,0],html:`<div style="transform:translate(-50%,-100%)"><div class="pin">${emoji}</div></div>`});
+function showYou(){
+  gpsLayer.clearLayers(); if(!gps) return;
+  L.circle([gps.lat,gps.lon],{radius:gps.acc||30,color:'#2f7fd1',weight:1,fillColor:'#2f7fd1',fillOpacity:.15,interactive:false}).addTo(gpsLayer);
+  L.circleMarker([gps.lat,gps.lon],{radius:8,color:'#fff',weight:3,fillColor:'#2f7fd1',fillOpacity:1}).addTo(gpsLayer);
+  L.marker([gps.lat,gps.lon],{icon:L.divIcon({className:'',iconSize:[0,0],html:'<div class="you" style="transform:translate(-50%,-190%)">Tú estás aquí</div>'}),interactive:false}).addTo(gpsLayer);
+}
+function updatePins(){
+  pinLayer.clearLayers();
+  const f=resolveStop(document.getElementById('from').value), t=resolveStop(document.getElementById('to').value);
+  if(f!==null) L.marker([D.stops[f][1],D.stops[f][2]],{icon:pinIcon('📍'),interactive:false}).addTo(pinLayer);
+  if(t!==null) L.marker([D.stops[t][1],D.stops[t][2]],{icon:pinIcon('🏁'),interactive:false}).addTo(pinLayer);
+}
+['from','to'].forEach(id=>{const e=document.getElementById(id);e.addEventListener('change',updatePins);e.addEventListener('input',updatePins);});
 function say(t,err){gpsmsg.textContent=t;gpsmsg.className='msg'+(err?' err':'');}
 document.getElementById('gps').onclick=()=>{
   say('Obteniendo ubicación…');
@@ -312,8 +370,7 @@ document.getElementById('gps').onclick=()=>{
       const near=nearest(gps,1)[0];
       say(`GPS obtenido (±${Math.round(gps.acc)} m). Estación más cercana: ${D.stops[near.stop][0]} (${Math.round(near.dist)} m).`);
       document.getElementById('from').value='';
-      L.circleMarker([gps.lat,gps.lon],{radius:7,color:'#fff',weight:2,fillColor:'#2f7fd1',fillOpacity:1}).addTo(routeLayer);
-      map.setView([gps.lat,gps.lon],14);
+      showYou(); updatePins(); map.setView([gps.lat,gps.lon],15);
     },e=>say('No se pudo obtener el GPS ('+(e.message||'permiso denegado')+'). Es habitual si la página se abre dentro de un visor que bloquea la ubicación: escribe la estación más cercana a mano.',true),
     {enableHighAccuracy:true,timeout:10000,maximumAge:30000});
   }catch(e){say('GPS no disponible: '+e.message+'. Escribe la estación más cercana a mano.',true);}
@@ -325,6 +382,7 @@ function nearest(pos,n){
 
 /* ---------- búsqueda y resultados ---------- */
 const results=document.getElementById('results');
+function fail(m,err=true){results.innerHTML=`<div class="ctl msg${err?' err':''}">${m}</div>`;say(m,err);showTab('plan');}
 function renderOption(j,idx){
   const dur=Math.round((j.arrive-j.leave)/60);
   const legs=j.legs.map(l=>l.type==='walk'
@@ -336,7 +394,6 @@ function renderOption(j,idx){
 let shown=[];
 function drawJourney(j){
   routeLayer.clearLayers();
-  if(gps) L.circleMarker([gps.lat,gps.lon],{radius:7,color:'#fff',weight:2,fillColor:'#2f7fd1',fillOpacity:1}).addTo(routeLayer);
   const all=[];
   j.legs.filter(l=>l.type==='ride').forEach(l=>{const pts=subpath(l.sh,l.d0,l.d1);all.push(...pts);
     L.polyline(pts,{color:'#fff',weight:11,opacity:.9}).addTo(routeLayer);
@@ -349,17 +406,18 @@ results.onclick=e=>{const o=e.target.closest('.opt');if(!o)return;
 document.getElementById('go').onclick=()=>{
   const n=madridNow(), now=simSecs!==null?simSecs:n.secs;
   const dest=resolveStop(document.getElementById('to').value);
-  if(dest===null){results.innerHTML='<div class="ctl msg err">Elige una estación de destino válida de la lista.</div>';return;}
+  if(dest===null){fail('Elige una estación de destino válida de la lista.',true);return;}
   const fromTxt=document.getElementById('from').value;
   let origins;
   if(fromTxt.trim()){
     const s=resolveStop(fromTxt);
-    if(s===null){results.innerHTML='<div class="ctl msg err">La estación de origen no se reconoce. Elige una de la lista.</div>';return;}
+    if(s===null){fail('La estación de origen no se reconoce. Elige una de la lista.',true);return;}
     origins=[{stop:s,walk:0,dist:0}];
   }else if(gps){ origins=nearest(gps,3); }
-  else{results.innerHTML='<div class="ctl msg err">Indica tu origen: pulsa «Mi GPS» o escribe la estación más cercana.</div>';return;}
-  if(origins.length===1&&origins[0].stop===dest){results.innerHTML='<div class="ctl msg">El origen y el destino son la misma estación.</div>';return;}
-  if(!D.calendar[n.date]){results.innerHTML='<div class="ctl msg err">La fecha de hoy está fuera del calendario del GTFS.</div>';return;}
+  else{fail('Indica tu origen: pulsa «Mi GPS» o escribe la estación más cercana.',true);return;}
+  if(origins.length===1&&origins[0].stop===dest){fail('El origen y el destino son la misma estación.',false);return;}
+  if(!D.calendar[n.date]){fail('La fecha de hoy está fuera del calendario del GTFS.',true);return;}
+  say(''); updatePins(); showTab('plan');
   shown=[]; let t=now;
   for(let k=0;k<3;k++){
     const j=plan(n.date,t,origins,dest); if(!j) break;
