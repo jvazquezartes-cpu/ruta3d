@@ -20,6 +20,7 @@ html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Ro
 .brow button{padding:9px 12px;border:1px solid #c4ccd4;background:#f4f6f8;border-radius:7px;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap}
 .brow button.pri{background:#2f7fd1;border-color:#2f7fd1;color:#fff;min-width:64px}
 #bar .msg{margin:6px 2px 0}
+.sug{font:inherit;font-size:13px;margin:3px 2px 0 0;padding:4px 9px;border:1px solid #2f7fd1;color:#2f7fd1;background:#fff;border-radius:14px;cursor:pointer}
 .quick{display:flex;gap:6px;margin-bottom:8px}
 .quick button{flex:1;min-width:0;border:none;border-radius:10px;color:#fff;font:inherit;font-size:17px;font-weight:800;padding:12px 6px;cursor:pointer;line-height:1.2;box-shadow:0 2px 4px rgba(0,0,0,.2)}
 .quick button small{display:block;font-size:11px;font-weight:500;opacity:.9;margin-top:3px}
@@ -284,7 +285,6 @@ const WALK_MS=1.25;            // m/s (4,5 km/h)
 const DETOUR=1.3;              // factor de rodeo en línea recta -> calle
 const nextDate=d=>{const t=Date.UTC(+d.slice(0,4),+d.slice(4,6)-1,+d.slice(6,8))+864e5,x=new Date(t);
   return x.getUTCFullYear()+String(x.getUTCMonth()+1).padStart(2,'0')+String(x.getUTCDate()).padStart(2,'0');};
-const norm=s=>s.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim();
 const meters=(la1,lo1,la2,lo2)=>Math.hypot((lo2-lo1)*KX,(la2-la1)*KY);
 document.getElementById('stl').innerHTML=D.stops.map(s=>`<option value="${s[0]}">`).join('');
 
@@ -293,12 +293,59 @@ const foot=D.stops.map(()=>[]);
 D.stops.forEach((a,i)=>D.stops.forEach((b,j)=>{if(i<j){const m=meters(a[1],a[2],b[1],b[2]);
   if(m<250){const w=Math.round(m*DETOUR/WALK_MS)+60;foot[i].push([j,w]);foot[j].push([i,w]);}}}));
 
-function resolveStop(text){
-  const q=norm(text); if(!q) return null;
-  const exact=D.stops.findIndex(s=>norm(s[0])===q); if(exact>=0) return exact;
-  const c=D.stops.map((s,i)=>norm(s[0]).includes(q)?i:-1).filter(i=>i>=0);
-  return c.length===1?c[0]:null;
+/* ---------- búsqueda inteligente de estaciones ---------- */
+// sinónimos por palabra (castellano / variantes -> nombre de FGV)
+const SYN={aeropuerto:'aeroport',airport:'aeroport',alicante:'alacant',liria:'lliria',jativa:'xativa',
+  plaza:'pl',placa:'pl',pza:'pl',avenida:'av',avinguda:'av',avda:'av',espana:'espanya',valencia:'valencia',
+  castellon:'castello',burjasot:'burjassot',ruzafa:'russafa',nazaret:'natzaret',grao:'grau',malvarrosa:'malva-rosa',
+  torrente:'torrent',doctor:'dr',universidad:'universitat',politecnica:'politecnica',facultades:'facultats',
+  playa:'platja',arenas:'arenes',ciudad:'ciutat',artes:'arts',ciencias:'ciencies',sagunto:'sagunt',
+  alcudia:"l'alcudia",eliana:"l'eliana",puebla:'pobla',estadio:'estadi',feria:'fira',trinidad:'trinitat',
+  san:'sant',santo:'sant',ribarroja:'riba-roja',turia:'turia',cuart:'quart',alboraya:'alboraia',
+  angel:'angel',guimera:'guimera',colon:'colon',jesus:'jesus',oceanografico:'oceanografic',congresos:'congressos',
+  palacio:'palau',puente:'pont',madera:'fusta',benimamet:'benimamet',campamento:'campament',masias:'masies',
+  rosario:'rosari',seminario:'seminari',cientifico:'cientific',parque:'parc',transitos:'transits',
+  tossal:'tossal',rey:'rei',marina:'marina',maritimo:'maritim',neptuno:'neptu',naranjos:'tarongers',
+  sud:'sud',sur:'sud',alameda:'alameda',empalme:'empalme',moncada:'moncada',godella:'godella',
+  vieja:'vella',huerta:'horta',fuente:'font',cuatro:'quatre',carreras:'carreres',mercado:'mercat'};
+const plain=s=>s.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/l·l/g,'ll').replace(/[^a-z0-9ñ' -]/g,' ').replace(/\s+/g,' ').trim();
+const norm=s=>plain(s);
+function skel(s){   // clave fonética para comparar
+  return s.replace(/ñ/g,'n').replace(/ny/g,'n').replace(/ll/g,'l').replace(/tx|ch|j|g(?=[ei])/g,'x')
+    .replace(/qu/g,'k').replace(/c(?=[ei])/g,'s').replace(/[cq]/g,'k').replace(/z|ç/g,'s').replace(/v/g,'b')
+    .replace(/h/g,'').replace(/y/g,'i').replace(/['\- ]/g,'').replace(/(.)\1+/g,'$1');
 }
+const keyOf=t=>skel(plain(t).split(' ').map(w=>SYN[w]||w).join(' '));
+const ST=D.stops.map((s,i)=>{const p=plain(s[0]);return {i,full:keyOf(s[0]),words:p.split(' ').filter(w=>w.length>1).map(w=>skel(SYN[w]||w))};});
+function osa(a,b){   // distancia de edición (con transposiciones)
+  const m=a.length,n=b.length,d=[];for(let i=0;i<=m;i++){d[i]=[i];}for(let j=0;j<=n;j++)d[0][j]=j;
+  for(let i=1;i<=m;i++)for(let j=1;j<=n;j++){const c=a[i-1]===b[j-1]?0:1;
+    d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+c);
+    if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1]) d[i][j]=Math.min(d[i][j],d[i-2][j-2]+1);}
+  return d[m][n];
+}
+function rankStops(text){
+  const q=keyOf(text); if(!q) return [];
+  return ST.map(s=>{
+    let sc;
+    if(s.full===q) sc=0;
+    else if(q.length>=3&&s.full.startsWith(q)) sc=0.05+(s.full.length-q.length)*0.002;
+    else if(q.length>=3&&s.words.some(w=>w.startsWith(q))) sc=0.12;
+    else{
+      const L=q.length, d=Math.min(osa(q,s.full), osa(q,s.full.slice(0,L))+0.5, ...s.words.map(w=>osa(q,w)+0.3));
+      sc=0.2+d/Math.max(L,3);
+    }
+    return {i:s.i,sc};
+  }).sort((a,b)=>a.sc-b.sc);
+}
+/* {idx, alts}: idx = estación entendida con seguridad; alts = sugerencias si hay duda */
+function matchStop(text){
+  const r=rankStops(text); if(!r.length) return {idx:null,alts:[]};
+  const [b1,b2]=r, ok=b1.sc<=0.55;
+  if(b1.sc===0 || (ok && (!b2 || b2.sc-b1.sc>=0.08))) return {idx:b1.i,alts:[]};
+  return {idx:null,alts:r.filter(x=>x.sc<=Math.min(0.6,b1.sc+0.15)).slice(0,4).map(x=>x.i)};
+}
+function resolveStop(text){ return matchStop(text).idx; }
 
 const connCache={}, tripRefs=[];
 function connectionsFor(date){
@@ -449,6 +496,24 @@ function drawJourney(j){
 results.onclick=e=>{const o=e.target.closest('.opt');if(!o)return;
   results.querySelectorAll('.opt').forEach(x=>x.classList.toggle('sel',x===o));drawJourney(shown[+o.dataset.i]);};
 
+let lastAction=null, notes=[];
+function resolveField(id){
+  const el=document.getElementById(id), txt=el.value.trim(), r=matchStop(txt);
+  if(r.idx!==null){
+    const name=D.stops[r.idx][0];
+    if(plain(txt)!==plain(name)) notes.push(`«${txt}» → <b>${name}</b>`);
+    el.value=name; return r.idx;
+  }
+  const lbl=id==='from'?'origen':'destino';
+  if(r.alts.length){
+    gpsmsg.className='msg';
+    gpsmsg.innerHTML=`¿Qué ${lbl} quieres decir con «${txt}»? `+r.alts.map(i=>`<button class="sug" data-f="${id}" data-i="${i}">${D.stops[i][0]}</button>`).join(' ');
+  }else say(`No encuentro ninguna estación parecida a «${txt}» (${lbl}). Revisa el nombre.`,true);
+  return null;
+}
+gpsmsg.addEventListener('click',e=>{const b=e.target.closest('.sug');if(!b)return;
+  document.getElementById(b.dataset.f).value=D.stops[+b.dataset.i][0]; say(''); updatePins(); if(lastAction) lastAction();});
+function showNotes(){ if(notes.length){gpsmsg.className='msg';gpsmsg.innerHTML='Entendido: '+notes.join(' · ');} notes=[]; }
 function nowCtx(){const n=madridNow();return {date:n.date,secs:simSecs!==null?simSecs:n.secs};}
 const inMin=s=>s<60?'saliendo ya':'en '+Math.round(s/60)+' min';
 function remember(txt){try{localStorage.setItem('mv_from',txt);}catch(e){}}
@@ -458,7 +523,7 @@ function runPlan(origins,dest,title){
   const {date,secs:now}=nowCtx();
   if(origins.length===1&&origins[0].stop===dest){fail('El origen y el destino son la misma estación.',false);return;}
   if(!D.calendar[date]){fail('La fecha de hoy está fuera del calendario del GTFS.',true);return;}
-  say(''); showTab('plan');
+  showTab('plan'); showNotes();
   shown=[]; let t=now;
   for(let k=0;k<3;k++){
     const j=plan(date,t,origins,dest); if(!j) break;
@@ -477,13 +542,13 @@ function runPlan(origins,dest,title){
 }
 
 document.getElementById('go').onclick=()=>{
-  const dest=resolveStop(document.getElementById('to').value);
-  if(dest===null){fail('Elige una estación de destino válida de la lista.',true);return;}
+  lastAction=()=>document.getElementById('go').click(); notes=[];
+  if(!document.getElementById('to').value.trim()){fail('Escribe a qué estación quieres ir.',true);return;}
+  const dest=resolveField('to'); if(dest===null) return;
   const fromTxt=document.getElementById('from').value;
   let origins;
   if(fromTxt.trim()){
-    const s=resolveStop(fromTxt);
-    if(s===null){fail('La estación de origen no se reconoce. Elige una de la lista.',true);return;}
+    const s=resolveField('from'); if(s===null) return;
     origins=[{stop:s,walk:0,dist:0}]; remember(D.stops[s][0]);
   }else if(gps){ origins=nearest(gps,3); }
   else{fail('Indica tu origen: pulsa «Mi GPS» o escribe la estación más cercana.',true);return;}
@@ -497,11 +562,11 @@ function getGPS(){return new Promise((ok,ko)=>{try{
   navigator.geolocation.getCurrentPosition(ok,ko,{enableHighAccuracy:true,timeout:8000,maximumAge:60000});}catch(e){ko(e);}});}
 
 document.getElementById('qGo').onclick=async()=>{
+  lastAction=()=>document.getElementById('qGo').click(); notes=[];
   const fromTxt=document.getElementById('from').value.trim();
   let origins=null;
   if(fromTxt){
-    const s=resolveStop(fromTxt);
-    if(s===null){fail('No reconozco la estación escrita en 📍. Corrígela y vuelve a pulsar.');return;}
+    const s=resolveField('from'); if(s===null) return;
     origins=[{stop:s,walk:0,dist:0}]; remember(D.stops[s][0]);
   }else{
     say('Buscando tu posición GPS…');
@@ -558,7 +623,7 @@ function showTab(t){
 document.getElementById('tabPlan').onclick=()=>showTab('plan');
 document.getElementById('tabTrains').onclick=()=>showTab('trains');
 
-window.MV={plan,D,resolveStop}; // acceso para pruebas
+window.MV={plan,D,resolveStop,matchStop}; // acceso para pruebas
 tick(); setInterval(tick,1000);
 })();
 </script>
