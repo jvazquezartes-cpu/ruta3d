@@ -63,12 +63,35 @@ button{font:inherit;cursor:pointer}
 .st .row{font-size:18px}
 .st small{display:block;color:#6b7a89;font-size:14px;margin:3px 0}
 .ghost{display:block;width:calc(100% - 32px);margin:4px 16px 14px;height:46px;border:2px solid #cdd5dd;background:#f7f9fb;border-radius:12px;font-weight:700;color:#1d2733}
-.dep{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff;border-radius:14px;padding:14px 16px;margin-bottom:8px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.dep{background:#fff;border-radius:14px;margin-bottom:8px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
 .dep .t{font-size:22px;font-weight:800}
 .dep small{color:#51606f;font-size:14px;display:block}
 .note{font-size:13px;color:#6b7a89;line-height:1.45;text-align:center;margin-top:18px}
 /* botón mapa flotante */
 .mapbtn{height:46px;padding:0 18px;border:2px solid #fff;border-radius:23px;background:#2f7fd1;color:#fff;font-size:18px;font-weight:800}
+/* paradas desplegables */
+details.stops{margin-top:8px}
+details.stops summary{list-style:none;cursor:pointer;display:inline-block;padding:8px 12px;border-radius:10px;background:#eef3f9;color:#2f6db5;font-weight:700;font-size:15px}
+details.stops summary::-webkit-details-marker,details.dep summary::-webkit-details-marker{display:none}
+details.stops.dark summary{background:rgba(255,255,255,.14);color:#fff;margin-top:10px}
+details.stops[open] summary{margin-bottom:6px}
+.stl{list-style:none;margin:4px 0 0;padding:0 0 0 2px}
+.stl li{position:relative;display:flex;align-items:center;gap:10px;padding:6px 0 6px 22px;font-size:16px}
+.stl li:before{content:'';position:absolute;left:5px;top:0;bottom:0;width:4px;background:var(--c)}
+.stl li.first:before{top:50%}.stl li.last:before{bottom:50%}
+.stl li:after{content:'';position:absolute;left:1px;top:50%;width:12px;height:12px;margin-top:-6px;border-radius:50%;background:#fff;border:2px solid var(--c)}
+.stl li.first:after,.stl li.last:after{background:var(--c)}
+.stl .tm{font-weight:800;font-variant-numeric:tabular-nums;min-width:48px}
+.stl .nm{flex:1}
+.stl li.first .nm,.stl li.last .nm{font-weight:800}
+.stl .no{color:#8a97a5;font-size:13px}
+.stl .tag{font-size:12px;font-weight:700;padding:2px 7px;border-radius:8px;background:var(--c);color:#fff}
+.hero .stl li{color:#fff}.hero .stl .no{color:#cbd5df}.hero .stl li:after{background:#1d2733}.hero .stl li.first:after,.hero .stl li.last:after{background:var(--c)}
+details.dep{display:block;background:#fff;border-radius:14px;padding:0;margin-bottom:8px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+details.dep summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 16px}
+details.dep .chev{display:inline-block;margin-left:8px;color:#8a97a5;transition:transform .2s}
+details.dep[open] .chev{transform:rotate(180deg)}
+details.dep .stl{padding:0 16px 12px}
 /* lista de trenes */
 .trainsbtn{width:100%;height:54px;margin:0 0 14px;border:2px solid #1d2733;background:#fff;border-radius:14px;font-size:18px;font-weight:800;color:#1d2733}
 .trainsbtn span{display:inline-block;min-width:34px;margin-left:6px;padding:2px 8px;border-radius:12px;background:#1d2733;color:#fff;font-size:15px}
@@ -316,7 +339,8 @@ function scan(date,startSecs,origins,dest){
     for(let i=ce[5];i>j;i--){const st=p.s[i]; if(P.arr[st]+P.buf[st]<=t0+p.d[i]){j=i;break;}}
     legs.unshift({type:'ride',line:D.routes[tr.t[1]][0],color:D.routes[tr.t[1]][2],head:tr.t[5],
       from:D.stops[p.s[j]][0],to:D.stops[ce[3]][0],dep:t0+p.d[j],arr:ce[1],n:ce[5]-j+1,
-      sh:p.sh,d0:p.m[j],d1:p.m[ce[5]+1],trip:tr.t[0]});
+      sh:p.sh,d0:p.m[j],d1:p.m[ce[5]+1],trip:tr.t[0],
+      st:p.s.slice(j,ce[5]+2).map((s,k)=>[s,t0+(k===0?p.d[j]:p.a[j+k])])});
     s=p.s[j]; r--;
   }
   const firstRide=legs.find(l=>l.type==='ride'); if(!firstRide) return null;
@@ -485,21 +509,27 @@ async function getOrigins(){
 /* ================= RESULTADOS ================= */
 let shown=[], selected=null;      // selected: lo que se dibuja en el mapa
 const tx=r=>r>1?(r-1)+' trasbordo'+(r>2?'s':''):'directo';
+const nEst=n=>n+' estaci'+(n===1?'ón':'ones');
+function stopsList(st,color){   // st = [[stopIdx, hora], ...] desde la subida hasta la bajada
+  return `<ol class="stl" style="--c:${color}">`+st.map(([s,t],k)=>`<li class="${k===0?'first':k===st.length-1?'last':''}"><span class="tm">${hhmm(t)}</span><span class="nm">${D.stops[s][0]}</span>${k===0?'<span class="tag">subes</span>':k===st.length-1?'<span class="tag">bajas</span>':`<span class="no">${k}</span>`}</li>`).join('')+'</ol>';
+}
 function stepsHTML(j){
   return j.legs.map(l=>l.type==='walk'
     ?`<li class="st"><span class="ico">🚶</span><div class="row">Camina <b>${l.mins} min</b> hasta <b>${l.to}</b>${l.dist?`<small>${l.dist} m en línea recta</small>`:''}</div></li>`
-    :`<li class="st"><span class="ln" style="background:${l.color}">${l.line}</span><div><div class="row"><b>${hhmm(l.dep)}</b> ${l.from}</div><small>dirección ${l.head} · ${l.n} parada${l.n>1?'s':''}</small><div class="row"><b>${hhmm(l.arr)}</b> ${l.to}</div></div></li>`).join('');
+    :`<li class="st"><span class="ln" style="background:${l.color}">${l.line}</span><div><div class="row"><b>${hhmm(l.dep)}</b> ${l.from}</div><small>dirección ${l.head}</small><div class="row"><b>${hhmm(l.arr)}</b> ${l.to}</div>
+      <details class="stops"><summary>🚉 ${nEst(l.n)} hasta ${l.to} · ver paradas</summary>${stopsList(l.st,l.color)}</details></div></li>`).join('');
 }
+const totSt=j=>j.legs.reduce((a,l)=>a+(l.type==='ride'?l.n:0),0);
 function cardHTML(j,i,now){
   return `<article class="res${i===0?' open':''}" data-i="${i}">
-    <div class="sum"><div><div class="times">${hhmm(j.leave)} → ${hhmm(j.arrive)}</div><div class="meta" style="text-align:left">${Math.round((j.arrive-j.leave)/60)} min · ${tx(j.rides)}</div></div><span class="chev">▾</span></div>
+    <div class="sum"><div><div class="times">${hhmm(j.leave)} → ${hhmm(j.arrive)}</div><div class="meta" style="text-align:left">${Math.round((j.arrive-j.leave)/60)} min · ${tx(j.rides)} · ${nEst(totSt(j))}</div></div><span class="chev">▾</span></div>
     <div class="body"><ol class="steps">${stepsHTML(j)}</ol><button class="ghost" data-map="${i}">🗺️ Ver en el mapa</button></div></article>`;
 }
 function heroHTML(title,j,now,destName){
   const r=j.legs.find(l=>l.type==='ride'), w=j.legs[0].type==='walk'?j.legs[0]:null;
   return `<div class="hero"><div class="h-t">${title}</div><div class="h-big">${hhmm(r.dep)} · L${r.line}</div>
     <div class="h-sub">${w?`Sal <b>${inMin(j.leave-now)}</b> (${hhmm(j.leave)}) y camina ${w.mins} min hasta <b>${r.from}</b>.`:`Sale de <b>${r.from}</b> <b>${inMin(r.dep-now)}</b>.`}
-    Llegas a ${destName} a las <b>${hhmm(j.arrive)}</b> · ${tx(j.rides)}.</div></div>`;
+    Llegas a ${destName} a las <b>${hhmm(j.arrive)}</b> · ${tx(j.rides)} · ${nEst(totSt(j))}.</div></div>`;
 }
 function runPlan(origins,dest,title){
   const {date,secs:now}=nowCtx();
@@ -554,15 +584,17 @@ $('qBack').onclick=()=>{
     if(ja<0&&jx<0) continue;
     const jEnd=jx>=0?jx:ja;
     deps.push({dep:c[0],line:D.routes[tr.t[1]][0],color:D.routes[tr.t[1]][2],head:tr.t[5],
-      ala:ja>=0?t0+p.a[ja]:null,xat:jx>=0?t0+p.a[jx]:null,arr:t0+p.a[jEnd],sh:p.sh,d0:p.m[i],d1:p.m[jEnd],end:D.stops[p.s[jEnd]][0]});
+      ala:ja>=0?t0+p.a[ja]:null,xat:jx>=0?t0+p.a[jx]:null,arr:t0+p.a[jEnd],sh:p.sh,d0:p.m[i],d1:p.m[jEnd],end:D.stops[p.s[jEnd]][0],
+      st:p.s.slice(i,jEnd+1).map((s,k)=>[s,t0+(k===0?p.d[i]:p.a[i+k])])});
   }
   if(!deps.length){fail('No hay más metros desde Museros hacia València en las próximas 4 horas.');return;}
   say('');
   const best=deps.slice().sort((a,b)=>a.arr-b.arr)[0];
   const arrTxt=d=>[d.ala?'Alameda '+hhmm(d.ala):'',d.xat?'Xàtiva '+hhmm(d.xat):''].filter(Boolean).join(' · ');
   results.innerHTML=`<div class="hero"><div class="h-t">Museros → València · próximo metro</div><div class="h-big">${hhmm(best.dep)} · L${best.line}</div>
-      <div class="h-sub">Sale <b>${inMin(best.dep-now)}</b> · dirección ${best.head}.<br>Llega a ${arrTxt(best)}.</div></div>`+
-    deps.filter(d=>d!==best).map(d=>`<div class="dep"><div><div class="t">${hhmm(d.dep)}</div><small>${inMin(d.dep-now)} · L${d.line}</small></div><div style="text-align:right"><small>${arrTxt(d)}</small></div></div>`).join('')+
+      <div class="h-sub">Sale <b>${inMin(best.dep-now)}</b> · dirección ${best.head}.<br>Llega a ${arrTxt(best)} · ${nEst(best.st.length-1)} hasta ${best.end}.</div>
+      <details class="stops dark"><summary>🚉 Ver parada por parada</summary>${stopsList(best.st,best.color)}</details></div>`+
+    deps.filter(d=>d!==best).map(d=>`<details class="dep"><summary><div><div class="t">${hhmm(d.dep)}</div><small>${inMin(d.dep-now)} · L${d.line} · ${nEst(d.st.length-1)}</small></div><div style="text-align:right"><small>${arrTxt(d)}</small><span class="chev">▾</span></div></summary>${stopsList(d.st,d.color)}</details>`).join('')+
     `<button class="ghost" id="backMap" style="width:100%;margin:6px 0 0">🗺️ Ver en el mapa</button>`;
   selected={type:'line',pts:subpath(best.sh,best.d0,best.d1),color:best.color};
   $('backMap').onclick=openMap;
