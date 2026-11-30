@@ -20,6 +20,17 @@ html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Ro
 .brow button{padding:9px 12px;border:1px solid #c4ccd4;background:#f4f6f8;border-radius:7px;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap}
 .brow button.pri{background:#2f7fd1;border-color:#2f7fd1;color:#fff;min-width:64px}
 #bar .msg{margin:6px 2px 0}
+.quick{display:flex;gap:6px;margin-bottom:8px}
+.quick button{flex:1;min-width:0;border:none;border-radius:10px;color:#fff;font:inherit;font-size:17px;font-weight:800;padding:12px 6px;cursor:pointer;line-height:1.2;box-shadow:0 2px 4px rgba(0,0,0,.2)}
+.quick button small{display:block;font-size:11px;font-weight:500;opacity:.9;margin-top:3px}
+.quick .q1{background:#d0103a}.quick .q2{background:#1a7f4b}
+.quick button:active{transform:translateY(1px)}
+.big{padding:12px 14px;border-bottom:1px solid #e6eaee;background:#f7fbff}
+.big h3{margin:0 0 6px;font-size:15px}
+.big .when{font-size:26px;font-weight:800;line-height:1.1}
+.big .sub{font-size:13px;color:#51606f;margin-top:4px}
+.dep{display:flex;justify-content:space-between;gap:8px;padding:8px 14px;border-bottom:1px solid #eef1f4;font-size:13px}
+.dep b{font-size:16px}
 .pin{font-size:26px;line-height:1;filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
 .you{background:#2f7fd1;color:#fff;font-weight:700;font-size:12px;border:2px solid #fff;border-radius:12px;padding:2px 8px;box-shadow:0 1px 4px rgba(0,0,0,.5);white-space:nowrap}
 .place{background:none;border:none;box-shadow:none;color:#5b6b7a;font-weight:600;font-size:11px;text-shadow:0 0 3px #fff,0 0 3px #fff}
@@ -69,7 +80,9 @@ footer{padding:8px 14px;font-size:11px;color:#6b7a89;border-top:1px solid #e6eae
   .tabs button{padding:6px}
   #side>.ctl{padding:5px 12px}#side>.ctl label{display:inline;margin-right:6px}
   #side>.ctl .row{display:inline-flex;width:70%}
-  footer{display:none}}
+  footer{display:none}
+  .quick{margin-bottom:6px}.quick button{font-size:15px;padding:9px 4px}.quick button small{display:none}
+  .brow{margin-bottom:4px}.brow input{padding:7px 8px;font-size:15px}.brow button{padding:7px 9px}.brow .ic{font-size:15px;width:18px}}
 </style>
 </head>
 <body>
@@ -101,6 +114,10 @@ footer{padding:8px 14px;font-size:11px;color:#6b7a89;border-top:1px solid #e6eae
   <div id="mapwrap">
     <div id="map"></div>
     <div id="bar">
+      <div class="quick">
+        <button id="qGo" class="q1">🏠 → Museros<small>Metro más rápido desde donde estoy</small></button>
+        <button id="qBack" class="q2">Museros → València<small>Próximo metro hacia València</small></button>
+      </div>
       <div class="brow"><span class="ic">📍</span><input type="search" id="from" list="stl" placeholder="¿Dónde estás? (estación más cercana)" autocomplete="off"><button id="gps" title="Usar la ubicación GPS del dispositivo">Mi GPS</button></div>
       <div class="brow"><span class="ic">🏁</span><input type="search" id="to" list="stl" placeholder="¿A dónde vas? (estación)" autocomplete="off"><button id="go" class="pri">Ir</button></div>
       <datalist id="stl"></datalist>
@@ -419,19 +436,47 @@ function renderOption(j,idx){
     <div class="meta">${dur} min · ${j.rides-1>0?(j.rides-1)+' trasbordo'+(j.rides-1>1?'s':''):'directo'} · salida teórica</div>${legs}</div>`;
 }
 let shown=[];
+function fitTo(pts){const bh=document.getElementById('bar').offsetHeight+document.getElementById('bar').offsetTop;
+  map.fitBounds(L.latLngBounds(pts),{paddingTopLeft:[30,bh+25],paddingBottomRight:[30,30]});}
 function drawJourney(j){
   routeLayer.clearLayers();
   const all=[];
   j.legs.filter(l=>l.type==='ride').forEach(l=>{const pts=subpath(l.sh,l.d0,l.d1);all.push(...pts);
     L.polyline(pts,{color:'#fff',weight:11,opacity:.9}).addTo(routeLayer);
     L.polyline(pts,{color:l.color,weight:6,opacity:1}).addTo(routeLayer);});
-  if(all.length) map.fitBounds(L.latLngBounds(all),{padding:[40,40]});
+  if(all.length) fitTo(all);
 }
 results.onclick=e=>{const o=e.target.closest('.opt');if(!o)return;
   results.querySelectorAll('.opt').forEach(x=>x.classList.toggle('sel',x===o));drawJourney(shown[+o.dataset.i]);};
 
+function nowCtx(){const n=madridNow();return {date:n.date,secs:simSecs!==null?simSecs:n.secs};}
+const inMin=s=>s<60?'saliendo ya':'en '+Math.round(s/60)+' min';
+function remember(txt){try{localStorage.setItem('mv_from',txt);}catch(e){}}
+try{const v=localStorage.getItem('mv_from'); if(v) document.getElementById('from').value=v;}catch(e){}
+
+function runPlan(origins,dest,title){
+  const {date,secs:now}=nowCtx();
+  if(origins.length===1&&origins[0].stop===dest){fail('El origen y el destino son la misma estación.',false);return;}
+  if(!D.calendar[date]){fail('La fecha de hoy está fuera del calendario del GTFS.',true);return;}
+  say(''); showTab('plan');
+  shown=[]; let t=now;
+  for(let k=0;k<3;k++){
+    const j=plan(date,t,origins,dest); if(!j) break;
+    if(shown.length&&shown[shown.length-1].firstDep===j.firstDep) {t+=60;k--;if(t>now+4*3600)break;continue;}
+    shown.push(j); t=j.leave+60;
+  }
+  let head='';
+  if(title&&shown.length){const j=shown[0],r=j.legs.find(l=>l.type==='ride');
+    head=`<div class="big"><h3>${title}</h3><div class="when">${hhmm(r.dep)} · L${r.line}</div>
+      <div class="sub">Sale de <b>${r.from}</b> ${inMin(r.dep-now)} · llegas a ${D.stops[dest][0]} a las <b>${hhmm(j.arrive)}</b> (${j.rides>1?(j.rides-1)+' trasbordo'+(j.rides>2?'s':''):'directo'})</div></div>`;}
+  results.innerHTML=shown.length
+    ? head+`<div class="msg" style="padding:8px 14px">Horas teóricas (GTFS). Camino a pie estimado a ${(WALK_MS*3.6).toFixed(1)} km/h con rodeo ×${DETOUR}.</div>`+shown.map(renderOption).join('')
+    : '<div class="ctl msg err">No hay conexiones a ese destino en las próximas horas con el horario de hoy.</div>';
+  if(shown.length){results.querySelector('.opt').classList.add('sel');drawJourney(shown[0]);}
+  {const v=document.getElementById('planView');v.scrollTop=results.offsetTop-v.offsetTop;}
+}
+
 document.getElementById('go').onclick=()=>{
-  const n=madridNow(), now=simSecs!==null?simSecs:n.secs;
   const dest=resolveStop(document.getElementById('to').value);
   if(dest===null){fail('Elige una estación de destino válida de la lista.',true);return;}
   const fromTxt=document.getElementById('from').value;
@@ -439,22 +484,68 @@ document.getElementById('go').onclick=()=>{
   if(fromTxt.trim()){
     const s=resolveStop(fromTxt);
     if(s===null){fail('La estación de origen no se reconoce. Elige una de la lista.',true);return;}
-    origins=[{stop:s,walk:0,dist:0}];
+    origins=[{stop:s,walk:0,dist:0}]; remember(D.stops[s][0]);
   }else if(gps){ origins=nearest(gps,3); }
   else{fail('Indica tu origen: pulsa «Mi GPS» o escribe la estación más cercana.',true);return;}
-  if(origins.length===1&&origins[0].stop===dest){fail('El origen y el destino son la misma estación.',false);return;}
-  if(!D.calendar[n.date]){fail('La fecha de hoy está fuera del calendario del GTFS.',true);return;}
-  say(''); updatePins(); showTab('plan');
-  shown=[]; let t=now;
-  for(let k=0;k<3;k++){
-    const j=plan(n.date,t,origins,dest); if(!j) break;
-    if(shown.length&&shown[shown.length-1].firstDep===j.firstDep) {t+=60;k--;if(t>now+4*3600)break;continue;}
-    shown.push(j); t=j.leave+60;
+  updatePins(); runPlan(origins,dest);
+};
+
+/* ---------- botones rápidos de Museros ---------- */
+const MUSEROS=resolveStop('Museros'), ALAMEDA=resolveStop('Alameda'), XATIVA=resolveStop('Xàtiva');
+function getGPS(){return new Promise((ok,ko)=>{try{
+  if(!navigator.geolocation) return ko(new Error('sin geolocalización'));
+  navigator.geolocation.getCurrentPosition(ok,ko,{enableHighAccuracy:true,timeout:8000,maximumAge:60000});}catch(e){ko(e);}});}
+
+document.getElementById('qGo').onclick=async()=>{
+  const fromTxt=document.getElementById('from').value.trim();
+  let origins=null;
+  if(fromTxt){
+    const s=resolveStop(fromTxt);
+    if(s===null){fail('No reconozco la estación escrita en 📍. Corrígela y vuelve a pulsar.');return;}
+    origins=[{stop:s,walk:0,dist:0}]; remember(D.stops[s][0]);
+  }else{
+    say('Buscando tu posición GPS…');
+    try{const p=await getGPS(); gps={lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy}; showYou();}
+    catch(e){ if(!gps){fail('No puedo leer tu GPS aquí. Escribe tu estación en 📍 «¿Dónde estás?» y vuelve a pulsar el botón; la recordaré para la próxima vez.');
+      document.getElementById('from').focus();return;} }
+    origins=nearest(gps,3);
   }
-  results.innerHTML=shown.length
-    ? `<div class="msg" style="padding:8px 14px">Horas teóricas (GTFS). Camino a pie estimado a ${(WALK_MS*3.6).toFixed(1)} km/h con rodeo ×${DETOUR}.</div>`+shown.map(renderOption).join('')
-    : '<div class="ctl msg err">No hay conexiones a ese destino en las próximas horas con el horario de hoy.</div>';
-  if(shown.length){results.querySelector('.opt').classList.add('sel');drawJourney(shown[0]);}
+  document.getElementById('to').value='Museros'; updatePins();
+  runPlan(origins,MUSEROS,'🏠 → Museros · metro más rápido');
+};
+
+document.getElementById('qBack').onclick=()=>{
+  const {date,secs:now}=nowCtx();
+  if(!D.calendar[date]){fail('La fecha de hoy está fuera del calendario del GTFS.',true);return;}
+  const conns=connectionsFor(date);
+  let lo=0,hi=conns.length; while(lo<hi){const m=(lo+hi)>>1; if(conns[m][0]<now) lo=m+1; else hi=m;}
+  const deps=[], seen=new Set();
+  for(let k=lo;k<conns.length&&deps.length<5;k++){
+    const c=conns[k]; if(c[0]>now+4*3600) break;
+    if(c[2]!==MUSEROS||seen.has(c[4])) continue; seen.add(c[4]);
+    const tr=tripRefs[c[4]],p=tr.p,t0=tr.t[4]+tr.off,i=c[5];
+    const ja=p.s.indexOf(ALAMEDA,i+1), jx=p.s.indexOf(XATIVA,i+1);
+    if(ja<0&&jx<0) continue;                      // no va hacia València
+    const jEnd=jx>=0?jx:ja;
+    deps.push({dep:c[0],line:D.routes[tr.t[1]][0],color:D.routes[tr.t[1]][2],head:tr.t[5],
+      ala:ja>=0?t0+p.a[ja]:null,xat:jx>=0?t0+p.a[jx]:null,arr:t0+p.a[jEnd],sh:p.sh,d0:p.m[i],d1:p.m[jEnd]});
+  }
+  say(''); showTab('plan'); routeLayer.clearLayers(); pinLayer.clearLayers();
+  if(!deps.length){fail('No hay metros desde Museros hacia València en las próximas 4 horas con el horario de hoy.');return;}
+  const best=deps.slice().sort((a,b)=>a.arr-b.arr)[0];   // el que antes llega al centro
+  const arrTxt=d=>[d.ala?'Alameda '+hhmm(d.ala):'',d.xat?'Xàtiva '+hhmm(d.xat):''].filter(Boolean).join(' · ');
+  results.innerHTML=`<div class="big"><h3>Museros → València · próximo metro</h3>
+      <div class="when">${hhmm(best.dep)} · L${best.line}</div>
+      <div class="sub">${inMin(best.dep-now)} · dirección ${best.head}<br>Llega a ${arrTxt(best)}</div></div>
+    <div class="msg" style="padding:8px 14px">Siguientes salidas desde Museros (horario teórico GTFS):</div>`+
+    deps.filter(d=>d!==best).map(d=>`<div class="dep"><span><span class="badge" style="background:${d.color}">${d.line}</span> <b>${hhmm(d.dep)}</b> <small>${inMin(d.dep-now)}</small></span><span style="text-align:right">${arrTxt(d)}</span></div>`).join('');
+  const pts=subpath(best.sh,best.d0,best.d1);
+  L.polyline(pts,{color:'#fff',weight:11,opacity:.9}).addTo(routeLayer);
+  L.polyline(pts,{color:best.color,weight:6}).addTo(routeLayer);
+  L.marker([D.stops[MUSEROS][1],D.stops[MUSEROS][2]],{icon:pinIcon('📍'),interactive:false}).addTo(pinLayer);
+  L.marker(pts[pts.length-1],{icon:pinIcon('🏁'),interactive:false}).addTo(pinLayer);
+  fitTo(pts);
+  {const v=document.getElementById('planView');v.scrollTop=results.offsetTop-v.offsetTop;}
 };
 
 /* ---------- pestañas ---------- */
