@@ -69,12 +69,30 @@ button{font:inherit;cursor:pointer}
 .note{font-size:13px;color:#6b7a89;line-height:1.45;text-align:center;margin-top:18px}
 /* botón mapa flotante */
 .mapbtn{height:46px;padding:0 18px;border:2px solid #fff;border-radius:23px;background:#2f7fd1;color:#fff;font-size:18px;font-weight:800}
+/* lista de trenes */
+.trainsbtn{width:100%;height:54px;margin:0 0 14px;border:2px solid #1d2733;background:#fff;border-radius:14px;font-size:18px;font-weight:800;color:#1d2733}
+.trainsbtn span{display:inline-block;min-width:34px;margin-left:6px;padding:2px 8px;border-radius:12px;background:#1d2733;color:#fff;font-size:15px}
+#trainsView{position:fixed;inset:0;z-index:40;background:#eef1f4;display:flex;flex-direction:column}
+#trainsView[hidden]{display:none}
+.tvtop{display:flex;gap:12px;align-items:center;background:#1d2733;color:#fff;padding:calc(10px + env(safe-area-inset-top)) 14px 10px}
+.tvh{font-size:19px;font-weight:800;line-height:1.2}
+.tvh small{display:block;font-size:13px;font-weight:500;opacity:.8}
+.tvbody{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;max-width:560px;width:100%;margin:0 auto;padding:12px 14px 30px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.chip{min-width:44px;height:40px;padding:0 10px;border-radius:20px;border:none;color:#fff;font-weight:800;font-size:16px}
+.chip.off{opacity:.25}
+.chip.all{background:#fff;color:#1d2733;border:2px solid #1d2733}
+.titem{display:flex;gap:12px;align-items:center;background:#fff;border-radius:14px;padding:12px 14px;margin-bottom:8px;box-shadow:0 1px 4px rgba(0,0,0,.08);width:100%;border:none;text-align:left;color:#1d2733}
+.titem .ln{flex:none;width:42px;height:42px;border-radius:10px;color:#fff;font-weight:800;font-size:18px;display:flex;align-items:center;justify-content:center}
+.titem .d{font-size:18px;font-weight:700}
+.titem small{display:block;color:#51606f;font-size:15px;margin-top:2px}
+.titem .go{margin-left:auto;font-size:20px;color:#8a97a5}
 /* vista mapa */
 #mapView{position:fixed;inset:0;z-index:50;background:#e8ecef}
 #mapView[hidden]{display:none}
 #map{position:absolute;inset:0}
 .maptop{position:absolute;z-index:1000;top:calc(10px + env(safe-area-inset-top));left:10px;right:10px;display:flex;gap:10px;align-items:center}
-.exit{height:54px;padding:0 22px;border:none;border-radius:27px;background:#d0103a;color:#fff;font-size:19px;font-weight:800;box-shadow:0 3px 10px rgba(0,0,0,.35)}
+.exit{flex:none;white-space:nowrap;height:54px;padding:0 20px;border:none;border-radius:27px;background:#d0103a;color:#fff;font-size:19px;font-weight:800;box-shadow:0 3px 10px rgba(0,0,0,.35)}
 .mapinfo{flex:1;background:rgba(255,255,255,.95);border-radius:12px;padding:8px 12px;font-size:13px;line-height:1.35;box-shadow:0 2px 6px rgba(0,0,0,.2)}
 .train{width:28px;height:28px;border-radius:50%;border:2px solid #fff;color:#fff;font-weight:800;font-size:13px;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.5)}
 .pin{font-size:30px;line-height:1;filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
@@ -92,6 +110,7 @@ button{font:inherit;cursor:pointer}
       <button id="qGo" class="q q1"><span>🏠 → Museros</span><small>Metro más rápido desde donde estoy</small></button>
       <button id="qBack" class="q q2"><span>Museros → València</span><small>Próximo metro hacia València</small></button>
     </section>
+    <button id="openTrains" class="trainsbtn">🚆 Trenes en circulación <span id="tcount"></span></button>
 
     <section class="card form">
       <label for="from">¿Dónde estás?</label>
@@ -110,6 +129,16 @@ button{font:inherit;cursor:pointer}
     <section id="results"></section>
     <p class="note" id="src">Horarios teóricos de FGV: no reflejan retrasos ni incidencias.</p>
   </main>
+</div>
+
+<div id="trainsView" hidden>
+  <div class="tvtop"><button id="closeTrains" class="exit">✕ Salir</button>
+    <div class="tvh">Trenes en circulación<small id="tvsub">posición estimada por horario</small></div></div>
+  <div class="tvbody">
+    <div class="chips" id="chips"></div>
+    <div class="field"><input id="tq" type="search" placeholder="Buscar destino o estación" autocomplete="off"><button class="clr" data-for="tq" aria-label="Borrar búsqueda">✕</button></div>
+    <div id="tlist"></div>
+  </div>
 </div>
 
 <div id="mapView" hidden>
@@ -414,7 +443,7 @@ $('gps').onclick=async()=>{
 };
 
 /* ================= CASILLAS ================= */
-document.querySelectorAll('.clr').forEach(b=>b.onclick=()=>{const el=$(b.dataset.for);el.value='';el.focus();});
+document.querySelectorAll('.clr').forEach(b=>b.onclick=()=>{const el=$(b.dataset.for);el.value='';el.focus();if(b.dataset.for==='tq')renderTrains();});
 $('from').addEventListener('focus',e=>{if(e.target.value===MY) e.target.select();});
 $('swap').onclick=()=>{const f=$('from'),t=$('to');
   if(f.value===MY){say('Tu ubicación no puede ser destino. Escribe la estación de origen para intercambiar.',true);return;}
@@ -640,6 +669,42 @@ function closeMap(){
   clearInterval(mapTimer); mapTimer=null; if(map) map.closePopup();
 }
 $('openMap').onclick=openMap;
+
+/* ================= LISTA DE TRENES EN CIRCULACIÓN ================= */
+const lineNames=Object.keys(lineColor).sort((a,b)=>a-b), enabled=new Set(lineNames);
+let tvTimer=null;
+function renderChips(){
+  $('chips').innerHTML=`<button class="chip all" data-l="*">Todas</button>`+lineNames.map(n=>`<button class="chip${enabled.has(n)?'':' off'}" data-l="${n}" style="background:${lineColor[n]}">${n}</button>`).join('');
+}
+$('chips').onclick=e=>{const c=e.target.closest('.chip');if(!c)return;const l=c.dataset.l;
+  if(l==='*'){ if(enabled.size===lineNames.length) enabled.clear(); else lineNames.forEach(n=>enabled.add(n)); }
+  else if(enabled.size===lineNames.length){enabled.clear();enabled.add(l);}       // 1er toque: solo esa línea
+  else enabled.has(l)?enabled.delete(l):enabled.add(l);
+  renderChips(); renderTrains();};
+$('tq').oninput=()=>renderTrains();
+function renderTrains(){
+  const {date,secs}=nowCtx();
+  if(!D.calendar[date]){$('tlist').innerHTML='<p class="msg err">La fecha de hoy está fuera del calendario de horarios disponible.</p>';return;}
+  let list=trainsAt(date,secs).filter(t=>enabled.has(t.line));
+  const q=keyOf($('tq').value||'');      // misma búsqueda tolerante que las casillas (sinónimos, acentos…)
+  if(q) list=list.filter(t=>[t.head,t.nextName,t.from].some(x=>keyOf(x).includes(q)));
+  list.sort((a,b)=>a.line.localeCompare(b.line,undefined,{numeric:true})||a.head.localeCompare(b.head)||a.eta-b.eta);
+  $('tvsub').textContent=`${list.length} trenes · ${hhmm(secs)} · posición estimada por horario`;
+  $('tlist').innerHTML=list.length?list.map(t=>`<button class="titem" data-id="${t.id}"><span class="ln" style="background:${lineColor[t.line]}">${t.line}</span>
+      <div><div class="d">→ ${t.head}</div><small>${t.status==='En estación'?'En <b>'+t.nextName+'</b>':'Próxima: <b>'+t.nextName+'</b> · '+hhmm(t.eta)}</small></div><span class="go">🗺️</span></button>`).join('')
+    :'<p class="msg">No hay trenes en circulación con ese filtro ahora mismo.</p>';
+}
+function updateCount(){const {date,secs}=nowCtx(); $('tcount').textContent=D.calendar[date]?trainsAt(date,secs).length:'–';}
+updateCount(); setInterval(updateCount,30000);
+function openTrains(){ $('trainsView').hidden=false; document.body.style.overflow='hidden'; renderChips(); renderTrains();
+  clearInterval(tvTimer); tvTimer=setInterval(renderTrains,5000); }
+function closeTrains(){ $('trainsView').hidden=true; document.body.style.overflow=''; clearInterval(tvTimer); }
+$('openTrains').onclick=openTrains;
+$('closeTrains').onclick=closeTrains;
+$('tlist').onclick=e=>{const it=e.target.closest('.titem');if(!it)return;
+  closeTrains(); openMap(); const m=markers.get(+it.dataset.id);
+  if(m){map.setView(m.getLatLng(),15); setTimeout(()=>m.openPopup(),50);}};
+sim.addEventListener('change',updateCount); $('nowBtn').addEventListener('click',updateCount);
 $('closeMap').onclick=closeMap;
 
 window.MV={plan,D,resolveStop,matchStop,parseCoords}; // acceso para pruebas
