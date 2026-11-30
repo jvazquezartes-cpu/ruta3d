@@ -298,42 +298,69 @@ function connectionsFor(date){
   return connCache[date]=out;
 }
 
-/* Connection Scan: llegada más temprana a 'dest' saliendo de casa a startSecs */
-function plan(date,startSecs,origins,dest){
+/* Connection Scan por rondas (ronda r = como máximo r trenes).
+   Una ronda solo guarda mejoras ESTRICTAS sobre la anterior, así que a igual
+   llegada gana la ruta con menos trasbordos. */
+const MAX_RIDES=4, XFER_PEN=300;   // 5 min de penalización por trasbordo
+function scan(date,startSecs,origins,dest){
   const conns=connectionsFor(date), N=D.stops.length;
-  const arr=new Array(N).fill(Infinity), buf=new Array(N).fill(0), via=new Array(N).fill(null), org=new Array(N).fill(null);
-  origins.forEach(o=>{const t=startSecs+o.walk; if(t<arr[o.stop]){arr[o.stop]=t;org[o.stop]=o;}});
-  const boarded=new Map(); let best=Infinity;
   let lo=0,hi=conns.length; while(lo<hi){const m=(lo+hi)>>1; if(conns[m][0]<startSecs) lo=m+1; else hi=m;}
-  for(let k=lo;k<conns.length;k++){
-    const c=conns[k]; if(c[0]>=best) break;
-    const [dep,ar,from,to,ref]=c;
-    let on=boarded.has(ref);
-    if(!on && arr[from]+buf[from]<=dep){boarded.set(ref,k);on=true;}
-    if(on && ar<arr[to]){
-      arr[to]=ar;buf[to]=TRANSFER;via[to]={k};org[to]=null;
-      for(const [nb,w] of foot[to]) if(ar+w<arr[nb]){arr[nb]=ar+w;buf[nb]=0;via[nb]={foot:to,w,at:ar};org[nb]=null;if(nb===dest&&ar+w<best) best=ar+w;}
-      if(to===dest&&ar<best) best=ar;
+  const a0=new Array(N).fill(Infinity), org=new Array(N).fill(null);
+  origins.forEach(o=>{const t=startSecs+o.walk; if(t<a0[o.stop]){a0[o.stop]=t;org[o.stop]=o;}});
+  // pasos a pie desde el origen a estaciones cercanas (p. ej. Alacant -> Bailén/Xàtiva)
+  const via0=new Array(N).fill(null);
+  origins.forEach(o=>{const t=a0[o.stop]; for(const [nb,w] of foot[o.stop]) if(t+w<a0[nb]){a0[nb]=t+w;via0[nb]={foot:o.stop,w};org[nb]=null;}});
+  const R=[{arr:a0,buf:new Array(N).fill(0),via:via0,org}];
+  for(let r=1;r<=MAX_RIDES;r++){
+    const P=R[r-1], arr=P.arr.slice(), buf=P.buf.slice(), via=new Array(N).fill(null), board=new Map();
+    let improved=false;
+    for(let k=lo;k<conns.length;k++){
+      const c=conns[k]; if(c[0]>=arr[dest]) break;
+      const ar=c[1],from=c[2],to=c[3],ref=c[4];
+      let bk=board.get(ref);
+      if(bk===undefined && P.arr[from]+P.buf[from]<=c[0]){board.set(ref,k);bk=k;}
+      if(bk!==undefined && ar<arr[to]){
+        arr[to]=ar;buf[to]=TRANSFER;via[to]={k,b:bk};improved=true;
+        for(const [nb,w] of foot[to]) if(ar+w<arr[nb]){arr[nb]=ar+w;buf[nb]=0;via[nb]={foot:to,w};}
+      }
     }
+    R.push({arr,buf,via});
+    if(!improved) break;
   }
-  if(arr[dest]===Infinity) return null;
+  // elegir nº de trenes: mínima llegada + penalización por trasbordo
+  let bestR=-1,score=Infinity;
+  for(let r=1;r<R.length;r++){const s=R[r].arr[dest]+XFER_PEN*(r-1); if(R[r].arr[dest]<Infinity&&s<score){score=s;bestR=r;}}
+  if(bestR<0) return null;
   // reconstrucción
-  const legs=[]; let s=dest, guard=0;
-  while(guard++<50){
-    const v=via[s];
-    if(!v){ const o=org[s]; if(o&&o.walk>0) legs.unshift({type:'walk',from:o.label||'tu posición',to:D.stops[s][0],mins:Math.max(1,Math.round(o.walk/60)),dist:Math.round(o.dist)}); break; }
+  const legs=[]; let s=dest, r=bestR, guard=0;
+  while(guard++<80){
+    if(r===0&&R[0].via[s]){const v=R[0].via[s];legs.unshift({type:'walk',from:D.stops[v.foot][0],to:D.stops[s][0],mins:Math.max(1,Math.round(v.w/60)),dist:0});s=v.foot;continue;}
+    if(r===0){const o=org[s]; if(o&&o.walk>0) legs.unshift({type:'walk',from:o.label||'tu posición',to:D.stops[s][0],mins:Math.max(1,Math.round(o.walk/60)),dist:Math.round(o.dist)}); break;}
+    const v=R[r].via[s];
+    if(!v){r--;continue;}
     if(v.foot!==undefined){legs.unshift({type:'walk',from:D.stops[v.foot][0],to:D.stops[s][0],mins:Math.max(1,Math.round(v.w/60)),dist:0});s=v.foot;continue;}
-    const kEnd=v.k, kBeg=boarded.get(conns[kEnd][4]), cb=conns[kBeg], ce=conns[kEnd], r=tripRefs[ce[4]];
-    legs.unshift({type:'ride',line:D.routes[r.t[1]][0],color:D.routes[r.t[1]][2],head:r.t[5],
-      from:D.stops[cb[2]][0],to:D.stops[ce[3]][0],dep:cb[0],arr:ce[1],n:ce[5]-cb[5]+1,
-      sh:r.p.sh,d0:r.p.m[cb[5]],d1:r.p.m[ce[5]+1],trip:r.t[0]});
-    s=cb[2];
+    // subir en la ÚLTIMA estación del tren a la que ya se llega a tiempo (evita ir y volver)
+    const ce=conns[v.k], tr=tripRefs[ce[4]], p=tr.p, t0=tr.t[4]+tr.off, P=R[r-1];
+    let j=conns[v.b][5];
+    for(let i=ce[5];i>j;i--){const st=p.s[i]; if(P.arr[st]+P.buf[st]<=t0+p.d[i]){j=i;break;}}
+    legs.unshift({type:'ride',line:D.routes[tr.t[1]][0],color:D.routes[tr.t[1]][2],head:tr.t[5],
+      from:D.stops[p.s[j]][0],to:D.stops[ce[3]][0],dep:t0+p.d[j],arr:ce[1],n:ce[5]-j+1,
+      sh:p.sh,d0:p.m[j],d1:p.m[ce[5]+1],trip:tr.t[0]});
+    s=p.s[j]; r--;
   }
   const firstRide=legs.find(l=>l.type==='ride'); if(!firstRide) return null;
   const walk0=legs[0].type==='walk'?legs[0].mins*60:0;
-  const o0=legs[0].type==='walk'?walk0:0;
-  const leave=firstRide.dep-(legs[0].type==='walk'?(legs[0].mins*60):0);
-  return {legs,leave,arrive:arr[dest],rides:legs.filter(l=>l.type==='ride').length,firstDep:firstRide.dep,originWalk:o0};
+  return {legs,leave:firstRide.dep-walk0,arrive:R[bestR].arr[dest],rides:bestR,firstDep:firstRide.dep};
+}
+/* Ruta elegida y, a igual llegada y trenes, la salida más tardía (menos espera) */
+function plan(date,startSecs,origins,dest){
+  const first=scan(date,startSecs,origins,dest); if(!first) return null;
+  let best=first, lo=startSecs, hi=first.firstDep;
+  while(hi-lo>30){
+    const mid=Math.floor((lo+hi)/2), j=scan(date,mid,origins,dest);
+    if(j&&j.arrive<=first.arrive&&j.rides<=first.rides){best=j;lo=mid;} else hi=mid;
+  }
+  return best;
 }
 
 function subpath(sh,d0,d1){
@@ -440,6 +467,7 @@ function showTab(t){
 document.getElementById('tabPlan').onclick=()=>showTab('plan');
 document.getElementById('tabTrains').onclick=()=>showTab('trains');
 
+window.MV={plan,D,resolveStop}; // acceso para pruebas
 tick(); setInterval(tick,1000);
 })();
 </script>
