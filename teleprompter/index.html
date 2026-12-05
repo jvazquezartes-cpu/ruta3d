@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-title" content="Teleprompter">
+<meta name="theme-color" content="#0b0b0c">
+<title>Teleprompter</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: herramienta de estudio, sobria y precisa
+   IDEA: el cristal del prompter de broadcast: texto claro sobre negro, línea de lectura
+   PICTURE: la propia pantalla de lectura, ocupando casi todo
+   COLOUR and TYPE: negro profundo, texto blanco cálido, acento rojo "on air"; Atkinson Hyperlegible para lectura
+   LAYOUT: editor arriba, prompter en pantalla completa con barra de control inferior */
+:root{color-scheme:dark;--bg:#0b0b0c;--panel:#16161a;--line:#2a2a31;--ink:#f3efe6;--mute:#9a978f;--acc:#e5322d}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+button,select,input,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel);cursor:pointer}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#ed{max-width:900px;margin:0 auto;padding:max(4vw,16px)}
+#ed h1{font-size:32px;line-height:1.05;margin:0 0 6px;display:flex;align-items:center;gap:12px}
+#ed h1 i{width:12px;height:12px;border-radius:50%;background:var(--acc);box-shadow:0 0 12px var(--acc)}
+#ed p{color:var(--mute);margin:0 0 16px}
+textarea{width:100%;min-height:46vh;resize:vertical;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;font:18px/1.55 'Atkinson Hyperlegible',sans-serif}
+.meta{display:flex;flex-wrap:wrap;gap:8px 18px;color:var(--mute);font-size:14px;margin:10px 0 16px}
+.meta b{color:var(--ink);font-weight:600;white-space:nowrap}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+.small{font-size:13px;color:var(--mute);margin-top:18px}
+kbd{border:1px solid var(--line);border-radius:5px;padding:0 5px;font-size:12px}
+.scroll{overflow-x:auto}
+.tabs{display:flex;gap:8px;padding-bottom:10px;margin-bottom:6px}
+.tabs button{flex:none;display:flex;align-items:center;gap:8px;max-width:260px}
+.tabs button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tabs button em{font-style:normal;font-size:12px;font-weight:600;padding:1px 6px;border-radius:5px;background:#26262c;color:var(--mute)}
+.tabs button[aria-selected=true]{border-color:var(--acc);background:#2a1312}
+.tabs button[aria-selected=true] em{background:var(--acc);color:#fff}
+.fields{display:grid;grid-template-columns:minmax(0,1fr) 180px;gap:10px;margin-bottom:10px}
+.fields label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+.fields input,.fields select{min-height:44px;font-size:16px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:0 12px}
+.note{font-size:13px;color:var(--mute);margin-top:6px}
+#modal{position:fixed;inset:0;display:none;place-items:center;background:rgba(0,0,0,.6);z-index:20;padding:16px}
+#modal>div{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;max-width:380px}
+#modal p{color:var(--ink);margin:0 0 16px}
+@media(max-width:600px){.fields{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section id="ed">
+  <h1><i></i>Teleprompter</h1>
+  <p>Elige un discurso o crea uno nuevo, y pulsa Empezar. Velocidad, tamaño y espejo se ajustan en directo.</p>
+  <div class="tabs scroll" id="tabs" role="tablist"></div>
+  <div class="fields">
+    <label>Título <input id="nm" maxlength="60"></label>
+    <label>Idioma <select id="lg"><option value="es">Español</option><option value="en">English</option><option value="de">Deutsch</option><option value="it">Italiano</option></select></label>
+  </div>
+  <textarea id="txt" spellcheck="true"></textarea>
+  <div class="note">Los cuatro discursos iniciales son textos de ejemplo; edítalos o sustitúyelos. Los cambios se guardan en este navegador.</div>
+  <div class="meta"><span>Palabras: <b id="wc">0</b></span><span>Duración estimada a <b id="wpmL">140</b> ppm: <b id="dur">0:00</b></span></div>
+  <div class="row">
+    <button class="pri" id="goV" hidden>🎤 Empezar con voz</button>
+    <button class="pri" id="go">▶ Empezar</button>
+    <button id="new">+ Nuevo</button>
+    <button id="dup">Duplicar</button>
+    <button id="del">Eliminar</button>
+    <button id="rst">Restaurar ejemplos</button>
+  </div>
+  <div class="note" id="vnote">Este navegador no ofrece reconocimiento de voz. En iPhone abre la página en Safari con Siri activado (Ajustes › Siri); en Android o en el ordenador, en Chrome. Mientras tanto funciona el desplazamiento automático.</div>
+  <div class="small">Atajos en lectura: <kbd>Espacio</kbd> pausa · <kbd>↑</kbd><kbd>↓</kbd> velocidad · <kbd>←</kbd><kbd>→</kbd> retroceder/avanzar · <kbd>+</kbd><kbd>−</kbd> tamaño · <kbd>M</kbd> espejo · <kbd>Esc</kbd> salir. Toca la pantalla para pausar; arrastra para recolocar.</div>
+</section>
+
+<style>
+#pr{position:fixed;inset:0;background:#000;display:none;flex-direction:column;z-index:10}
+#pr.on{display:flex}
+#view{position:relative;flex:1;overflow:hidden;touch-action:none;cursor:grab}
+#flip{position:absolute;inset:0}
+#scroll{position:absolute;left:0;right:0;top:0;will-change:transform}
+#out{position:relative}
+.w{transition:color .25s}.w.rd{color:#6b6862}
+#vst{font-size:13px;color:var(--mute);white-space:nowrap}#vst.on{color:#fff}
+#scroll div{margin:0 auto;font-family:'Atkinson Hyperlegible',sans-serif;font-weight:700;line-height:1.35;white-space:pre-wrap;overflow-wrap:break-word;color:var(--ink)}
+.mark{position:absolute;left:0;right:0;pointer-events:none;border-top:2px solid rgba(229,50,45,.75);box-shadow:0 0 0 100vmax rgba(0,0,0,0)}
+.mark::before,.mark::after{content:"";position:absolute;top:-9px;border:8px solid transparent}
+.mark::before{left:4px;border-left:12px solid var(--acc)}
+.mark::after{right:4px;border-right:12px solid var(--acc)}
+.fade{position:absolute;left:0;right:0;pointer-events:none}
+.ft{top:0;height:18%;background:linear-gradient(#000,transparent)}
+.fb{bottom:0;height:18%;background:linear-gradient(transparent,#000)}
+#cd{position:absolute;inset:0;display:none;place-items:center;font:700 clamp(96px,22vw,220px)/1 Inter,sans-serif;color:var(--acc);background:rgba(0,0,0,.6);pointer-events:none}
+#prog{height:3px;background:#222}#prog i{display:block;height:100%;width:0;background:var(--acc)}
+#bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px max(12px,env(safe-area-inset-left)) calc(10px + env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid var(--line);transition:opacity .3s}
+#bar.hide{opacity:0}
+#bar label{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute);white-space:nowrap}
+#bar output{color:var(--ink);min-width:3.2em;font-variant-numeric:tabular-nums}
+input[type=range]{width:110px;accent-color:var(--acc);height:44px}
+.tog[aria-pressed=true]{border-color:var(--acc);color:#fff;background:#3a1311}
+#time{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--mute);font-size:14px;white-space:nowrap}
+@media(max-width:600px){input[type=range]{width:84px}#bar{gap:6px 10px}#bar button{padding:0 12px}#time{margin-left:0}}
+</style>
+<section id="pr" aria-label="Lectura">
+  <div id="view">
+    <div id="flip"><div id="scroll"><div id="out"></div></div></div>
+    <div class="fade ft"></div><div class="fade fb"></div>
+    <div class="mark" id="mark"></div>
+    <div id="cd"></div>
+  </div>
+  <div id="prog"><i id="pg"></i></div>
+  <div id="bar">
+    <button class="pri" id="pp">⏸</button>
+    <button id="back" title="Volver al inicio">⏮</button>
+    <button class="tog" id="mic" aria-pressed="false" hidden>🎤 Voz</button><span id="vst"></span>
+    <label>Velocidad <input type="range" id="spd" min="5" max="300" step="5"><output id="spdO"></output></label>
+    <label>Tamaño <input type="range" id="fs" min="24" max="140" step="2"><output id="fsO"></output></label>
+    <label>Margen <input type="range" id="mg" min="0" max="35" step="1"><output id="mgO"></output></label>
+    <label>Línea <input type="range" id="ln" min="10" max="70" step="1"><output id="lnO"></output></label>
+    <button class="tog" id="mh" aria-pressed="false" title="Espejo horizontal">⇋ Espejo</button>
+    <button class="tog" id="mv" aria-pressed="false" title="Invertir vertical">⇅</button>
+    <button id="fsb" title="Pantalla completa">⛶</button>
+    <button id="ex">Salir</button>
+    <span id="time">0:00 / 0:00</span>
+  </div>
+</section>
+
+<div id="modal" role="dialog" aria-modal="true"><div><p id="mq"></p><div class="row"><button class="pri" id="my">Aceptar</button><button id="mn">Cancelar</button></div></div></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const S={spd:60,fs:64,mg:10,ln:35,mh:false,mv:false,wpm:140};
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+const SAMPLES=[
+{name:'Bienvenida al equipo de ingeniería',lang:'es',text:`Buenos días a todos y gracias por estar aquí.
+
+Hoy damos la bienvenida a las personas que se incorporan al departamento. Sois parte de un equipo que diseña, integra y valida los sistemas de un tren completo: desde la tracción y el freno hasta la señalización embarcada y la información al viajero.
+
+Nuestro trabajo tiene una particularidad: casi nada funciona de forma aislada. Cada función depende de varios sistemas, de varios proveedores y de varios equipos. Por eso valoramos tanto la comunicación como el conocimiento técnico.
+
+Durante las próximas semanas tendréis un responsable de acogida, acceso a la documentación de los proyectos y tiempo para conocer el vehículo en la nave.
+
+Preguntad todo lo que necesitéis. Aquí nadie lo sabe todo, pero entre todos lo resolvemos.
+
+Bienvenidos.`},
+{name:'Project kick-off meeting',lang:'en',text:`Good morning, everyone, and thank you for joining us today.
+
+This meeting marks the official start of the project. Over the coming months, our teams will work side by side to turn the contract requirements into a train that is safe, reliable and ready for passenger service.
+
+Let me briefly outline three priorities.
+
+First, the interfaces. Early agreement on interfaces between subsystems saves months later in the project.
+
+Second, the schedule. Type tests and homologation are on the critical path, so documentation must be planned from day one.
+
+Third, communication. We will hold regular technical meetings, and every open point will have an owner and a date.
+
+We are confident that, together, we will deliver an excellent vehicle.
+
+Thank you, and I look forward to working with all of you.`},
+{name:'Begrüßung beim Werksbesuch',lang:'de',text:`Sehr geehrte Damen und Herren,
+
+herzlich willkommen in unserem Werk. Wir freuen uns sehr, Sie heute hier begrüßen zu dürfen.
+
+In den nächsten Stunden zeigen wir Ihnen, wie ein Fahrzeug bei uns entsteht: von der Konstruktion über die Montage bis zur Inbetriebnahme und den Prüfungen.
+
+Besonders stolz sind wir auf die enge Zusammenarbeit zwischen Engineering und Fertigung. Probleme werden dort gelöst, wo sie entstehen, und die Erfahrungen fließen direkt in die nächsten Projekte ein.
+
+Bitte beachten Sie während des Rundgangs die Sicherheitshinweise und bleiben Sie bei Ihrer Gruppe.
+
+Wenn Sie Fragen haben, sprechen Sie uns jederzeit an.
+
+Vielen Dank für Ihren Besuch und viel Freude beim Rundgang.`},
+{name:'Presentazione al cliente',lang:'it',text:`Buongiorno a tutti e grazie per essere qui.
+
+Oggi abbiamo il piacere di presentarvi lo stato di avanzamento del progetto e i prossimi passi verso la messa in servizio.
+
+Negli ultimi mesi abbiamo completato la progettazione dei principali sottosistemi e definito tutte le interfacce con i fornitori. Le prove di tipo sono pianificate e la documentazione per l'omologazione è in fase di revisione.
+
+Vogliamo anche condividere con voi i punti ancora aperti. Per ciascuno abbiamo individuato un responsabile e una data di chiusura.
+
+La nostra priorità resta la stessa dall'inizio: consegnare un treno sicuro, affidabile e confortevole per i passeggeri.
+
+Vi ringraziamo per la fiducia e restiamo a disposizione per le vostre domande.`}];
+try{Object.assign(S,JSON.parse(store.get('tp-set')||'{}'))}catch(e){}
+const clone=a=>a.map((x,i)=>({...x,id:'s'+Date.now()+i}));
+let L;try{L=JSON.parse(store.get('tp-lib')||'null')}catch(e){L=null}
+if(!Array.isArray(L)||!L.length)L=clone(SAMPLES);
+let cur=store.get('tp-cur');if(!L.some(x=>x.id===cur))cur=L[0].id;
+const txt=$('txt'),nm=$('nm'),lg=$('lg');
+const sel=()=>L.find(x=>x.id===cur);
+const persist=()=>{store.set('tp-lib',JSON.stringify(L));store.set('tp-cur',cur)};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const words=t=>(t.trim().match(/\S+/g)||[]).length;
+const fmt=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+function meta(){const w=words(txt.value);$('wc').textContent=w;$('wpmL').textContent=S.wpm;$('dur').textContent=fmt(w/S.wpm*60)}
+function tabs(){
+  $('tabs').innerHTML=L.map(x=>`<button role="tab" data-id="${esc(x.id)}" aria-selected="${x.id===cur}"><em>${esc(x.lang.toUpperCase())}</em><span>${esc(x.name||'Sin título')}</span></button>`).join('');
+}
+function load(){const s=sel();txt.value=s.text;nm.value=s.name;lg.value=s.lang;txt.lang=s.lang;tabs();meta();persist()}
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b){cur=b.dataset.id;load()}});
+txt.addEventListener('input',()=>{sel().text=txt.value;persist();meta()});
+nm.addEventListener('input',()=>{sel().name=nm.value;persist();tabs()});
+lg.addEventListener('change',()=>{sel().lang=lg.value;txt.lang=lg.value;persist();tabs()});
+$('new').onclick=()=>{const n={id:'s'+Date.now(),name:'Nuevo discurso',lang:sel().lang,text:''};L.push(n);cur=n.id;load();nm.select()};
+$('dup').onclick=()=>{const s=sel(),n={...s,id:'s'+Date.now(),name:s.name+' (copia)'};L.splice(L.indexOf(s)+1,0,n);cur=n.id;load()};
+function ask(msg,fn){const m=$('modal');$('mq').textContent=msg;m.style.display='grid';$('my').onclick=()=>{m.style.display='none';fn()};$('mn').onclick=()=>m.style.display='none'}
+$('del').onclick=()=>ask(`¿Eliminar «${sel().name||'Sin título'}»?`,()=>{const i=L.indexOf(sel());L.splice(i,1);if(!L.length)L=clone(SAMPLES);cur=L[Math.max(0,i-1)].id;load()});
+$('rst').onclick=()=>ask('¿Restaurar los cuatro discursos de ejemplo? Se añaden al final; tus guiones no se borran.',()=>{const n=clone(SAMPLES);L.push(...n);cur=n[0].id;load()});
+load();
+
+const pr=$('pr'),view=$('view'),sc=$('scroll'),out=$('out'),flip=$('flip');
+let pos=0,playing=false,last=0,raf=0,maxPos=0,cdT=0,hideT=0;
+const save=()=>store.set('tp-set',JSON.stringify(S));
+const ctl=[['spd',v=>v+' px/s'],['fs',v=>v+' px'],['mg',v=>v+'%'],['ln',v=>v+'%']];
+function apply(){
+  out.style.fontSize=S.fs+'px';
+  out.style.padding='0 '+S.mg+'vw';
+  $('mark').style.top=S.ln+'%';
+  flip.style.transform=`scale(${S.mh?-1:1},${S.mv?-1:1})`;
+  $('mh').setAttribute('aria-pressed',S.mh);$('mv').setAttribute('aria-pressed',S.mv);
+  for(const[k,f]of ctl){$(k).value=S[k];$(k+'O').textContent=f(S[k])}
+  measure();save();
+}
+function measure(){
+  const H=view.clientHeight,lineY=H*S.ln/100;
+  sc.style.paddingTop=lineY+'px';sc.style.paddingBottom=(H-lineY)+'px';
+  maxPos=Math.max(0,sc.scrollHeight-H);pos=Math.min(pos,maxPos);
+  if(voice){setIdx(vIdx);pos=vTarget}
+  draw();
+}
+function draw(){
+  sc.style.transform=`translateY(${-pos}px)`;
+  const p=maxPos?pos/maxPos:0;$('pg').style.width=(p*100)+'%';
+  const total=maxPos/S.spd;$('time').textContent=fmt(p*total)+' / '+fmt(total);
+}
+function tick(t){
+  if(!playing)return;
+  const dt=last?(t-last)/1000:0;last=t;
+  pos=Math.min(maxPos,pos+S.spd*dt);draw();
+  if(pos>=maxPos){setPlay(false);return}
+  raf=requestAnimationFrame(tick);
+}
+function setPlay(on){
+  playing=on;$('pp').textContent=on?'⏸':'▶';cancelAnimationFrame(raf);last=0;
+  if(on)raf=requestAnimationFrame(tick);
+  bar(on);
+}
+function bar(autoHide){
+  $('bar').classList.remove('hide');clearTimeout(hideT);
+  if(autoHide)hideT=setTimeout(()=>playing&&$('bar').classList.add('hide'),3000);
+}
+function countdown(n){
+  const cd=$('cd');clearInterval(cdT);cd.style.display='grid';cd.textContent=n;
+  cdT=setInterval(()=>{n--;if(n<=0){clearInterval(cdT);cd.style.display='none';setPlay(true)}else cd.textContent=n},800);
+}
+function stopCd(){clearInterval(cdT);$('cd').style.display='none'}
+
+$('go').onclick=()=>{
+  if(!txt.value.trim()){txt.focus();return}
+  openPr(false);
+};
+function openPr(withVoice){
+  renderOut();out.lang=sel().lang;pr.classList.add('on');pos=0;wake(true);
+  document.body.style.overflow='hidden';
+  if(withVoice)micStart();
+  requestAnimationFrame(()=>{apply();if(!withVoice)countdown(3)});
+  try{const r=pr.requestFullscreen?.();r&&r.catch(()=>{})}catch(e){}
+}
+$('goV').onclick=()=>{if(!txt.value.trim()){txt.focus();return}openPr(true)};
+
+/* ---- seguimiento por voz ---- */
+let dict=null,voice=false,tokens=[],spans=[],vIdx=0,heard='',partial='',vTarget=0,vraf=0,vlast=0;
+const norm=s=>s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/ß/g,'ss').replace(/[^\p{L}\p{N}]+/gu,'');
+function renderOut(){
+  let n=0;tokens=[];
+  out.innerHTML=txt.value.split(/(\s+)/).map(p=>{
+    const k=norm(p);if(!p||/^\s+$/.test(p)||!k)return esc(p);
+    tokens.push(k);return `<span class="w" data-i="${n++}">${esc(p)}</span>`;
+  }).join('');
+  spans=[...out.querySelectorAll('.w')];vIdx=0;heard='';partial='';vTarget=0;
+}
+const lineY=()=>view.clientHeight*S.ln/100;
+const wordY=i=>{const s=spans[Math.min(i,spans.length-1)];return s?out.offsetTop+s.offsetTop:0};
+const sim=(a,b)=>a===b||(a.length>=4&&b.length>=4&&a.slice(0,4)===b.slice(0,4)&&Math.abs(a.length-b.length)<=2);
+function setIdx(n){
+  n=Math.max(0,Math.min(tokens.length,n));
+  const a=Math.min(n,vIdx),b=Math.max(n,vIdx);
+  for(let i=a;i<b&&i<spans.length;i++)spans[i].classList.toggle('rd',i<n);
+  vIdx=n;vTarget=Math.max(0,Math.min(maxPos,wordY(n)-lineY()+S.fs*0.2));
+}
+function follow(){
+  const h=(heard+' '+partial).split(/\s+/).map(norm).filter(Boolean).slice(-8);
+  if(!h.length||!tokens.length)return;
+  let best=-1,bs=0;
+  const lo=Math.max(0,vIdx-8),hi=Math.min(tokens.length-1,vIdx+35);
+  for(let j=lo;j<=hi;j++){
+    let s=0,i=h.length-1,k=j,miss=0;
+    while(i>=0&&k>=0&&miss<3){
+      if(sim(tokens[k],h[i])){s+=tokens[k].length>3?1.5:1;i--;k--}
+      else{miss++;if(i>0&&sim(tokens[k],h[i-1]))i--;else k--}
+    }
+    s-=Math.abs(j+1-vIdx)*0.03+(j+1<vIdx?0.5:0);
+    if(s>bs){bs=s;best=j}
+  }
+  if(best>=0&&bs>=2)setIdx(best+1);
+}
+function vloop(t){
+  if(!voice)return;
+  const dt=vlast?Math.min(0.1,(t-vlast)/1000):0;vlast=t;
+  pos+=(vTarget-pos)*Math.min(1,dt*3.5);draw();
+  vraf=requestAnimationFrame(vloop);
+}
+function vstat(msg,on){$('vst').textContent=msg;$('vst').classList.toggle('on',!!on)}
+function micStart(){
+  if(!dict)return;
+  stopCd();setPlay(false);
+  dict.start({language:sel().lang}).catch(e=>{
+    const m={not_granted:'Micrófono no autorizado',dismissed:'Permiso no concedido; vuelve a pulsar 🎤',unavailable:'Voz no disponible para este idioma o cuenta',rate_limited:'Micrófono ocupado; reintenta en unos segundos',no_gesture:'Pulsa 🎤 para empezar'};
+    vstat(m[e&&e.code]||'Error de voz; pulsa 🎤 para reintentar');
+  });
+}
+function nativeDict(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return null;
+  const LG={es:'es-ES',en:'en-GB',de:'de-DE',it:'it-IT'};
+  let rec=null,want=false,state='idle',err=null,lang='es-ES',fails=0;const F=[],P=[],St=[];
+  const set=(s,r)=>{state=s;const e=r?{state:s,reason:r}:{state:s};St.forEach(h=>h(e))};
+  function make(){
+    rec=new SR();rec.lang=lang;rec.continuous=true;rec.interimResults=true;
+    rec.onstart=()=>{fails=0;set('listening')};
+    rec.onresult=e=>{let inter='';for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal)F.forEach(h=>h({text:' '+r[0].transcript}));else inter+=r[0].transcript}P.forEach(h=>h({text:inter}))};
+    rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){want=false;err='not_granted'}else if(e.error==='language-not-supported'){want=false;err='unavailable'}else if(e.error!=='no-speech'&&e.error!=='aborted'){fails++;if(fails>3){want=false;err='upstream_error'}}};
+    rec.onend=()=>{if(want){try{make();rec.start();return}catch(x){}}want=false;set('idle',err||'stopped');err=null};
+  }
+  return{
+    start(o){lang=LG[o&&o.language]||'es-ES';if(state!=='idle')return Promise.resolve();want=true;err=null;set('starting');make();try{rec.start()}catch(e){want=false;set('idle','upstream_error');return Promise.reject({code:'upstream_error'})}return Promise.resolve()},
+    stop(){want=false;try{rec&&rec.stop()}catch(e){}return Promise.resolve()},
+    active:()=>state!=='idle',
+    onFinal:h=>{F.push(h);return()=>{}},onPartial:h=>{P.push(h);return()=>{}},onState:h=>{St.push(h);return()=>{}}
+  };
+}
+let wl=null;async function wake(on){try{if(on&&navigator.wakeLock&&!wl){wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>wl=null)}else if(!on&&wl){await wl.release();wl=null}}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&pr.classList.contains('on'))wake(true)});
+$('mic').onclick=()=>{if(!dict)return;if(dict.active())dict.stop().catch(()=>{});else micStart()};
+(async()=>{
+  dict=nativeDict();
+  if(!dict)return;
+  $('goV').hidden=false;$('mic').hidden=false;$('vnote').hidden=true;
+  dict.onFinal(({text})=>{heard=(heard+text).split(/\s+/).slice(-40).join(' ');partial='';follow()});
+  dict.onPartial(({text})=>{partial=text;follow()});
+  dict.onState(({state,reason})=>{
+    const on=state!=='idle';
+    $('mic').setAttribute('aria-pressed',on);
+    if(state==='listening'&&!voice){voice=true;vTarget=pos;vlast=0;vraf=requestAnimationFrame(vloop);bar(false)}
+    if(state==='starting')vstat('Activando micrófono…');
+    else if(state==='listening')vstat('Escuchando',true);
+    else if(state==='idle'){voice=false;cancelAnimationFrame(vraf);
+      vstat({hidden:'Pausado al salir de la página',time_limit:'Límite de 60 min alcanzado',not_granted:'Micrófono no autorizado',unavailable:'Voz no disponible',upstream_error:'Error del micrófono o del servicio'}[reason]||'')}
+  });
+})();
+
+function exit(){
+  wake(false);
+  if(dict&&dict.active())dict.stop().catch(()=>{});
+  stopCd();setPlay(false);pr.classList.remove('on');document.body.style.overflow='';
+  try{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}catch(e){}
+}
+$('ex').onclick=exit;
+$('pp').onclick=()=>{stopCd();if(voice&&dict)dict.stop().catch(()=>{});setPlay(!playing)};
+$('back').onclick=()=>{stopCd();setPlay(false);pos=0;heard='';partial='';setIdx(0);vTarget=0;draw()};
+$('mh').onclick=()=>{S.mh=!S.mh;apply()};
+$('mv').onclick=()=>{S.mv=!S.mv;apply()};
+$('fsb').onclick=()=>{try{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});else{const r=pr.requestFullscreen?.();r&&r.catch(()=>{})}}catch(e){}};
+for(const[k]of ctl)$(k).addEventListener('input',e=>{
+  const H=sc.scrollHeight,rel=H?pos/H:0;S[k]=+e.target.value;apply();
+  if(k==='fs'||k==='mg'){pos=Math.min(maxPos,rel*sc.scrollHeight);draw()}
+});
+const ro=new ResizeObserver(()=>pr.classList.contains('on')&&measure());ro.observe(view);
+
+/* arrastre / toque */
+let drag=null;
+view.addEventListener('pointerdown',e=>{drag={y:e.clientY,p:pos,moved:false,was:playing};view.setPointerCapture(e.pointerId)});
+view.addEventListener('pointermove',e=>{
+  if(!drag)return;const dy=e.clientY-drag.y;
+  if(Math.abs(dy)>6&&!drag.moved){drag.moved=true;stopCd();setPlay(false)}
+  if(drag.moved){pos=Math.max(0,Math.min(maxPos,drag.p-dy*(S.mv?-1:1)));draw()}
+});
+view.addEventListener('pointerup',()=>{
+  if(!drag)return;
+  if(voice){if(drag.moved){const y=pos+lineY();let i=spans.findIndex(s=>out.offsetTop+s.offsetTop+s.offsetHeight>y);if(i<0)i=spans.length;heard='';partial='';setIdx(i);vTarget=pos}}
+  else if(!drag.moved){if($('cd').style.display==='grid'){stopCd();setPlay(false)}else setPlay(!playing)}
+  else if(drag.was)setPlay(true);
+  drag=null;
+});
+view.addEventListener('wheel',e=>{e.preventDefault();pos=Math.max(0,Math.min(maxPos,pos+e.deltaY*(S.mv?-1:1)));draw()},{passive:false});
+pr.addEventListener('pointermove',e=>{if(e.pointerType==='mouse')bar(playing)});
+
+document.addEventListener('keydown',e=>{
+  if(!pr.classList.contains('on'))return;
+  const k=e.key,step=S.fs*1.35;
+  if(k===' '){e.preventDefault();stopCd();setPlay(!playing)}
+  else if(k==='ArrowUp'){e.preventDefault();S.spd=Math.min(300,S.spd+5);apply()}
+  else if(k==='ArrowDown'){e.preventDefault();S.spd=Math.max(5,S.spd-5);apply()}
+  else if(k==='ArrowLeft'){e.preventDefault();pos=Math.max(0,pos-step*3);draw()}
+  else if(k==='ArrowRight'){e.preventDefault();pos=Math.min(maxPos,pos+step*3);draw()}
+  else if(k==='+'||k==='='){S.fs=Math.min(140,S.fs+4);apply()}
+  else if(k==='-'){S.fs=Math.max(24,S.fs-4);apply()}
+  else if(k==='m'||k==='M'){S.mh=!S.mh;apply()}
+  else if(k==='Escape'){exit()}
+  else return;
+  bar(playing);
+});
+}
+</script>
+</body>
+</html>
