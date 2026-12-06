@@ -332,7 +332,7 @@ async function fromPptx(z){
 }
 async function readTxt(f){
   const b=await f.arrayBuffer();let t=new TextDecoder('utf-8').decode(b);
-  if(t.includes('�'))t=new TextDecoder('windows-1252').decode(b);
+  if(t.includes('\uFFFD'))t=new TextDecoder('windows-1252').decode(b);
   return t.replace(/^﻿/,'').replace(/\r\n?/g,'\n');
 }
 function guessLang(t){
