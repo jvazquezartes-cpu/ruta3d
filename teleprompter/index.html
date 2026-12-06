@@ -49,6 +49,7 @@ kbd{border:1px solid var(--line);border-radius:5px;padding:0 5px;font-size:12px}
 .fields label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
 .fields input,.fields select{min-height:44px;font-size:16px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:0 12px}
 .note{font-size:13px;color:var(--mute);margin-top:6px}
+#ed.drop{outline:2px dashed var(--acc);outline-offset:6px;border-radius:12px}
 #modal{position:fixed;inset:0;display:none;place-items:center;background:rgba(0,0,0,.6);z-index:20;padding:16px}
 #modal>div{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;max-width:380px}
 #modal p{color:var(--ink);margin:0 0 16px}
@@ -63,16 +64,19 @@ kbd{border:1px solid var(--line);border-radius:5px;padding:0 5px;font-size:12px}
     <label>Idioma <select id="lg"><option value="es">Español</option><option value="en">English</option><option value="de">Deutsch</option><option value="it">Italiano</option></select></label>
   </div>
   <textarea id="txt" spellcheck="true"></textarea>
-  <div class="note">Los cuatro discursos iniciales son textos de ejemplo; edítalos o sustitúyelos. Los cambios se guardan en este navegador.</div>
+  <div class="note">Los cuatro discursos iniciales son textos de ejemplo; edítalos, sustitúyelos o importa los tuyos (.docx, .pptx, .txt; en el ordenador también puedes arrastrarlos aquí). De un PowerPoint se toman las notas del orador o, si no tiene, el texto de las diapositivas. Los cambios se guardan en este navegador.</div>
   <div class="meta"><span>Palabras: <b id="wc">0</b></span><span>Duración estimada a <b id="wpmL">140</b> ppm: <b id="dur">0:00</b></span></div>
   <div class="row">
     <button class="pri" id="goV" hidden>🎤 Empezar con voz</button>
     <button class="pri" id="go">▶ Empezar</button>
+    <button id="imp">📎 Importar Word, PowerPoint o txt</button>
+    <input type="file" id="file" hidden multiple accept=".docx,.pptx,.txt,.md,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation">
     <button id="new">+ Nuevo</button>
     <button id="dup">Duplicar</button>
     <button id="del">Eliminar</button>
     <button id="rst">Restaurar ejemplos</button>
   </div>
+  <div class="note" id="imsg" aria-live="polite"></div>
   <div class="note" id="vnote">Este navegador no ofrece reconocimiento de voz. En iPhone abre la página en Safari con Siri activado (Ajustes › Siri); en Android o en el ordenador, en Chrome. Mientras tanto funciona el desplazamiento automático.</div>
   <div class="small">Atajos en lectura: <kbd>Espacio</kbd> pausa · <kbd>↑</kbd><kbd>↓</kbd> velocidad · <kbd>←</kbd><kbd>→</kbd> retroceder/avanzar · <kbd>+</kbd><kbd>−</kbd> tamaño · <kbd>M</kbd> espejo · <kbd>Esc</kbd> salir. Toca la pantalla para pausar; arrastra para recolocar.</div>
 </section>
@@ -274,6 +278,93 @@ function openPr(withVoice){
   try{const r=pr.requestFullscreen?.();r&&r.catch(()=>{})}catch(e){}
 }
 $('goV').onclick=()=>{if(!txt.value.trim()){txt.focus();return}openPr(true)};
+
+/* ---- importar Word / PowerPoint / txt ---- */
+async function unzip(buf){
+  const dv=new DataView(buf),td=new TextDecoder();let e=buf.byteLength-22;
+  while(e>=0&&dv.getUint32(e,true)!==0x06054b50)e--;
+  if(e<0)throw new Error('zip');
+  const n=dv.getUint16(e+10,true),F={};let p=dv.getUint32(e+16,true);
+  for(let i=0;i<n;i++){
+    const nl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true);
+    F[td.decode(new Uint8Array(buf,p+46,nl))]={m:dv.getUint16(p+10,true),cs:dv.getUint32(p+20,true),off:dv.getUint32(p+42,true)};
+    p+=46+nl+xl+cl;
+  }
+  return{names:Object.keys(F),async text(name){
+    const f=F[name];if(!f)return null;
+    const l=f.off,d=new Uint8Array(buf,l+30+dv.getUint16(l+26,true)+dv.getUint16(l+28,true),f.cs);
+    if(f.m===0)return td.decode(d);
+    const s=new Blob([d]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return td.decode(await new Response(s).arrayBuffer());
+  }};
+}
+const xml=s=>{const d=new DOMParser().parseFromString(s,'application/xml');[...d.getElementsByTagName('mc:Fallback')].forEach(x=>x.remove());return d};
+function paras(doc,P,T,BR,TAB){
+  return [...doc.getElementsByTagName(P)].map(p=>{let t='';
+    p.querySelectorAll('*').forEach(x=>{if(x.tagName===T)t+=x.textContent;else if(x.tagName===BR)t+='\n';else if(TAB&&x.tagName===TAB)t+=' '});
+    return t.replace(/[ \t]+/g,' ').trim()});
+}
+async function fromDocx(z){
+  const s=await z.text('word/document.xml');if(!s)throw new Error('docx');
+  return paras(xml(s),'w:p','w:t','w:br','w:tab').join('\n').replace(/\n{3,}/g,'\n\n');
+}
+async function fromPptx(z){
+  const num=x=>+(x.match(/(\d+)\.xml$/)||[0,0])[1];
+  let order=[];
+  const pres=await z.text('ppt/presentation.xml'),rels=await z.text('ppt/_rels/presentation.xml.rels');
+  if(pres&&rels){
+    const R={};[...xml(rels).getElementsByTagName('Relationship')].forEach(r=>R[r.getAttribute('Id')]='ppt/'+r.getAttribute('Target').replace(/^\/?ppt\//,'').replace(/^\.\//,''));
+    order=[...xml(pres).getElementsByTagName('p:sldId')].map(s=>R[s.getAttribute('r:id')]).filter(Boolean);
+  }
+  if(!order.length)order=z.names.filter(n=>/^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a,b)=>num(a)-num(b));
+  const notes=[],slides=[];
+  for(const sl of order){
+    const sx=await z.text(sl);slides.push(sx?paras(xml(sx),'a:p','a:t','a:br').filter(Boolean).join('\n'):'');
+    const r=await z.text(sl.replace(/slides\/(slide\d+\.xml)$/,'slides/_rels/$1.rels'));let nt='';
+    if(r){const rel=[...xml(r).getElementsByTagName('Relationship')].find(x=>/notesSlide$/.test(x.getAttribute('Type')));
+      if(rel){const nx=await z.text('ppt/notesSlides/'+rel.getAttribute('Target').split('/').pop());
+        if(nx){const d=xml(nx);nt=[...d.getElementsByTagName('p:sp')].filter(sp=>{const ph=sp.getElementsByTagName('p:ph')[0];return ph&&ph.getAttribute('type')==='body'})
+          .map(sp=>paras(sp,'a:p','a:t','a:br').filter(Boolean).join('\n')).join('\n')}}}
+    notes.push(nt.trim());
+  }
+  const useNotes=notes.some(Boolean),src=useNotes?notes:slides;
+  return{text:src.map((t,i)=>t?`▸ ${i+1}\n${t}`:'').filter(Boolean).join('\n\n'),useNotes};
+}
+async function readTxt(f){
+  const b=await f.arrayBuffer();let t=new TextDecoder('utf-8').decode(b);
+  if(t.includes('�'))t=new TextDecoder('windows-1252').decode(b);
+  return t.replace(/^﻿/,'').replace(/\r\n?/g,'\n');
+}
+function guessLang(t){
+  const W={es:'el la de que y en los las del por con una para es se no',en:'the and of to is in that it for you with are this we on',de:'der die und das ist nicht ich wir sie mit den zu ein eine auf',it:'il di che e la per non un una sono con del della gli le'};
+  const w=t.toLowerCase().match(/\p{L}+/gu)||[];let best=sel().lang,bs=0;
+  for(const k in W){const set=new Set(W[k].split(' '));const s=w.reduce((a,x)=>a+(set.has(x)?1:0),0);if(s>bs){bs=s;best=k}}
+  return best;
+}
+async function importFiles(list){
+  const msgs=[];let last=null;
+  for(const f of list){
+    const ext=(f.name.split('.').pop()||'').toLowerCase(),name=f.name.replace(/\.[^.]+$/,'');
+    try{
+      let text='',extra='';
+      if(ext==='docx')text=await fromDocx(await unzip(await f.arrayBuffer()));
+      else if(ext==='pptx'){const r=await fromPptx(await unzip(await f.arrayBuffer()));text=r.text;extra=r.useNotes?' (notas del orador)':' (texto de las diapositivas; sin notas)'}
+      else if(ext==='txt'||ext==='md'||f.type.startsWith('text/'))text=await readTxt(f);
+      else if(ext==='doc'||ext==='ppt'){msgs.push(`${f.name}: formato antiguo; guárdalo como .${ext}x`);continue}
+      else{msgs.push(`${f.name}: formato no admitido`);continue}
+      text=text.trim();if(!text){msgs.push(`${f.name}: no tiene texto`);continue}
+      const n={id:'s'+Date.now()+Math.random().toString(36).slice(2,6),name:name.slice(0,60),lang:guessLang(text),text};
+      L.push(n);last=n;msgs.push(`${f.name} importado${extra}`);
+    }catch(e){msgs.push(`${f.name}: no se pudo leer`)}
+  }
+  if(last){cur=last.id;load()}
+  $('imsg').textContent=msgs.join(' · ');
+}
+$('imp').onclick=()=>$('file').click();
+$('file').addEventListener('change',e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)importFiles(fs)});
+$('ed').addEventListener('dragover',e=>{e.preventDefault();$('ed').classList.add('drop')});
+$('ed').addEventListener('dragleave',e=>{if(e.target===$('ed'))$('ed').classList.remove('drop')});
+$('ed').addEventListener('drop',e=>{e.preventDefault();$('ed').classList.remove('drop');const fs=[...(e.dataTransfer?.files||[])];if(fs.length)importFiles(fs)});
 
 /* ---- seguimiento por voz ---- */
 let dict=null,voice=false,tokens=[],spans=[],vIdx=0,heard='',partial='',vTarget=0,vraf=0,vlast=0;
