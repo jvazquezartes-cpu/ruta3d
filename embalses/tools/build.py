@@ -8,7 +8,7 @@ from collections import defaultdict
 mdb, out_path = sys.argv[1], sys.argv[2]
 tables = subprocess.run(["mdb-tables", "-1", mdb], capture_output=True, text=True, check=True).stdout.splitlines()
 table = next(t for t in tables if "datos" in t.lower())
-raw = subprocess.run(["mdb-export", "-D", "%Y-%m-%d", mdb, table], capture_output=True, text=True, check=True).stdout
+raw = subprocess.run(["mdb-export", "-T", "%Y-%m-%d", mdb, table], capture_output=True, text=True, check=True).stdout
 rows = list(csv.DictReader(io.StringIO(raw)))
 print("tabla:", table, "filas:", len(rows), "columnas:", list(rows[0].keys()))
 
@@ -16,7 +16,13 @@ def norm(s): return "".join(c for c in unicodedata.normalize("NFD", s or "") if 
 def num(s):
     s = (s or "").strip().replace(",", ".")
     return float(s) if s else None
-def date(s): return datetime.date.fromisoformat(s.strip()[:10])
+def date(s):
+    s = s.strip().split(" ")[0]
+    if "/" in s:   # formato por defecto de mdbtools: MM/DD/YY
+        m, d, y = (int(x) for x in s.split("/"))
+        if y < 100: y += 1900 if y >= 50 else 2000
+        return datetime.date(y, m, d)
+    return datetime.date.fromisoformat(s[:10])
 
 ambitos = sorted({r["AMBITO_NOMBRE"] for r in rows})
 print("ámbitos:", ambitos)
