@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Viento aquí</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef1f3,#14181b);--card:light-dark(#fff,#1d2226);--ink:light-dark(#14171a,#e9edf0);--mute:light-dark(#5b646c,#9aa4ad);--acc:#d62718;--line:light-dark(#d3d9de,#2e353b)}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:16px}
+main{width:min(440px,100%);background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px;text-align:center}
+h1{font-size:18px;margin:0 0 4px;font-weight:600}
+#loc{color:var(--mute);font-size:14px;min-height:21px}
+svg{width:min(300px,80vw);height:auto;display:block;margin:12px auto}
+#arrow{transition:transform .8s ease}
+@media(prefers-reduced-motion:reduce){#arrow{transition:none}}
+#dir{font-size:44px;font-weight:700;line-height:1.05;margin:4px 0}
+#deg{color:var(--mute);font-size:15px}
+.row{display:flex;justify-content:center;gap:28px;margin:16px 0 8px}
+.row b{display:block;font-size:26px}
+.row span{font-size:13px;color:var(--mute)}
+#msg{color:var(--mute);font-size:13px;margin-top:12px}
+#err{color:var(--acc);font-size:14px;margin-top:8px}
+form{display:flex;gap:8px;margin-top:14px}
+input{flex:1;font-size:16px;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+button{font-size:15px;padding:10px 14px;border-radius:8px;border:0;background:var(--ink);color:var(--card);cursor:pointer;min-height:44px}
+button.sec{background:transparent;color:var(--ink);border:1px solid var(--line)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Dirección del viento</h1>
+  <div id="loc">Obteniendo ubicación…</div>
+  <svg viewBox="0 0 200 200" aria-label="Rosa de los vientos">
+    <circle cx="100" cy="100" r="88" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="2"/>
+    <g id="ticks"></g>
+    <g font-size="16" font-weight="700" text-anchor="middle" fill="currentColor">
+      <text x="100" y="26">N</text><text x="178" y="106">E</text><text x="100" y="186">S</text><text x="22" y="106">O</text>
+    </g>
+    <g id="arrow" style="transform-origin:100px 100px">
+      <!-- Cola en el lado de procedencia (arriba = N cuando dir=0), punta hacia donde sopla -->
+      <line x1="100" y1="40" x2="100" y2="150" stroke="var(--acc)" stroke-width="6" stroke-linecap="round"/>
+      <polygon points="100,166 86,140 114,140" fill="var(--acc)"/>
+      <circle cx="100" cy="40" r="7" fill="none" stroke="var(--acc)" stroke-width="4"/>
+    </g>
+    <circle cx="100" cy="100" r="5" fill="currentColor"/>
+  </svg>
+  <div id="dir">—</div>
+  <div id="deg">&nbsp;</div>
+  <div class="row">
+    <div><b id="spd">—</b><span>km/h velocidad</span></div>
+    <div><b id="gst">—</b><span>km/h rachas</span></div>
+  </div>
+  <div id="msg">El círculo marca de dónde viene el viento y la punta hacia dónde sopla (convenio meteorológico: la dirección indica la procedencia). Viento a 10 m.</div>
+  <div id="err"></div>
+  <form id="f"><input id="q" placeholder="O busca una localidad" autocomplete="off"><button>Buscar</button></form>
+  <div style="margin-top:8px"><button class="sec" id="re" type="button">Actualizar con mi ubicación</button></div>
+  <div id="msg2" style="color:var(--mute);font-size:12px;margin-top:12px">Datos: Open-Meteo (modelo de previsión, valor actual).</div>
+</main>
+<script>
+{
+const $=id=>document.getElementById(id);
+const P=['Norte','Nornoreste','Noreste','Estenoreste','Este','Estesureste','Sureste','Sursureste','Sur','Sursuroeste','Suroeste','Oestesuroeste','Oeste','Oestenoroeste','Noroeste','Nornoroeste'];
+const A=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSO','SO','OSO','O','ONO','NO','NNO'];
+let t='';for(let i=0;i<36;i++){const a=i*10*Math.PI/180,r1=i%9?82:76;t+=`<line x1="${100+r1*Math.sin(a)}" y1="${100-r1*Math.cos(a)}" x2="${100+88*Math.sin(a)}" y2="${100-88*Math.cos(a)}" stroke="currentColor" stroke-opacity=".35"/>`}
+$('ticks').innerHTML=t;
+async function wind(lat,lon,label){
+  $('err').textContent='';
+  $('loc').textContent=label||`${lat.toFixed(3)}, ${lon.toFixed(3)}`;
+  try{
+    const u=`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=wind_direction_10m,wind_speed_10m,wind_gusts_10m&wind_speed_unit=kmh&timezone=auto`;
+    const r=await fetch(u);if(!r.ok)throw new Error('HTTP '+r.status);
+    const c=(await r.json()).current;
+    const d=c.wind_direction_10m,i=Math.round(d/22.5)%16;
+    $('arrow').style.transform=`rotate(${d}deg)`;
+    $('dir').textContent=P[i];
+    $('deg').textContent=`${A[i]} · ${Math.round(d)}° · actualizado ${c.time.slice(11)} h local`;
+    $('spd').textContent=Math.round(c.wind_speed_10m);
+    $('gst').textContent=Math.round(c.wind_gusts_10m);
+  }catch(e){$('err').textContent='No se pudo obtener el viento: '+e.message}
+}
+function locate(){
+  if(!navigator.geolocation){$('loc').textContent='';$('err').textContent='Geolocalización no disponible. Usa la búsqueda.';return}
+  $('loc').textContent='Obteniendo ubicación…';
+  navigator.geolocation.getCurrentPosition(p=>wind(p.coords.latitude,p.coords.longitude),
+    e=>{$('loc').textContent='';$('err').textContent='Ubicación no permitida o no disponible ('+e.message+'). Usa la búsqueda.'},
+    {enableHighAccuracy:false,timeout:15000,maximumAge:300000});
+}
+$('f').addEventListener('submit',async ev=>{
+  ev.preventDefault();const q=$('q').value.trim();if(!q)return;
+  try{
+    const r=await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=1&language=es&name=${encodeURIComponent(q)}`);
+    const g=(await r.json()).results?.[0];
+    if(!g){$('err').textContent='Localidad no encontrada.';return}
+    wind(g.latitude,g.longitude,[g.name,g.admin1,g.country].filter(Boolean).join(', '));
+  }catch(e){$('err').textContent='Error en la búsqueda: '+e.message}
+});
+$('re').addEventListener('click',locate);
+locate();
+}
+</script>
+</body>
+</html>
