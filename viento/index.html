@@ -24,6 +24,13 @@ svg{width:min(300px,80vw);height:auto;display:block;margin:12px auto}
 form{display:flex;gap:8px;margin-top:14px}
 input{flex:1;font-size:16px;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 button{font-size:15px;padding:10px 14px;border-radius:8px;border:0;background:var(--ink);color:var(--card);cursor:pointer;min-height:44px}
+#rel{display:none;margin:14px 0 4px;padding:12px;border-radius:12px;background:var(--bg)}
+.brujula #rel{display:block}
+#relT{font-size:22px;font-weight:700;line-height:1.2}
+#relD,#cal{font-size:14px;color:var(--mute)}
+#cal{color:var(--acc)}
+#mira{display:none}.brujula #mira{display:block}
+.brujula #arrow{transition:none}
 button.sec{background:transparent;color:var(--ink);border:1px solid var(--line)}
 </style>
 </head>
@@ -32,6 +39,7 @@ button.sec{background:transparent;color:var(--ink);border:1px solid var(--line)}
   <h1>Dirección del viento</h1>
   <div id="loc">Obteniendo ubicación…</div>
   <svg viewBox="0 0 200 200" aria-label="Rosa de los vientos">
+    <g id="dial" style="transform-origin:100px 100px">
     <circle cx="100" cy="100" r="88" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="2"/>
     <g id="ticks"></g>
     <g font-size="16" font-weight="700" text-anchor="middle" fill="currentColor">
@@ -43,8 +51,12 @@ button.sec{background:transparent;color:var(--ink);border:1px solid var(--line)}
       <polygon points="100,166 86,140 114,140" fill="var(--acc)"/>
       <circle cx="100" cy="40" r="7" fill="none" stroke="var(--acc)" stroke-width="4"/>
     </g>
+    </g>
     <circle cx="100" cy="100" r="5" fill="currentColor"/>
+    <polygon id="mira" points="100,13 92,0 108,0" fill="currentColor"/>
   </svg>
+  <button id="bru" type="button" aria-pressed="false">Activar brújula</button>
+  <div id="rel"><div id="relT">Esperando a la brújula…</div><div id="relD"></div><div id="cal"></div></div>
   <div id="dir">—</div>
   <div id="deg">&nbsp;</div>
   <div class="row">
@@ -64,6 +76,56 @@ const P=['Norte','Nornoreste','Noreste','Estenoreste','Este','Estesureste','Sure
 const A=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSO','SO','OSO','O','ONO','NO','NNO'];
 let t='';for(let i=0;i<36;i++){const a=i*10*Math.PI/180,r1=i%9?82:76;t+=`<line x1="${100+r1*Math.sin(a)}" y1="${100-r1*Math.cos(a)}" x2="${100+88*Math.sin(a)}" y2="${100-88*Math.cos(a)}" stroke="currentColor" stroke-opacity=".35"/>`}
 $('ticks').innerHTML=t;
+let W=null;            // último viento: {d: procedencia en grados, v: km/h}
+let on=false,H=null,giro=0,vigia=0;  // brújula activa, rumbo filtrado, giro acumulado de la rosa
+const corto=a=>((a+180)%360+360)%360-180;   // diferencia angular en [-180,180)
+function relativo(){
+  if(!on||H===null)return;
+  const h=((Math.round(H)%360)+360)%360;
+  const ap=`Apuntas a ${A[Math.round(h/22.5)%16]} (${h}°)`;
+  if(!W){$('relT').textContent=ap;$('relD').textContent='Sin dato de viento todavía.';return}
+  const x=corto(W.d-H),m=Math.abs(x),l=x>0?'derecha':'izquierda';
+  $('relT').textContent=m<=22.5?'Viento de cara':m<67.5?`De cara, por la ${l}`:m<=112.5?`Lateral, por la ${l}`:m<157.5?`De cola, por la ${l}`:'Viento de cola';
+  const k=W.v*Math.cos(x*Math.PI/180),q=Math.round(Math.abs(k));
+  $('relD').textContent=`${ap} · ${q?`${q} km/h ${k>0?'en contra':'a favor'}`:'ni en contra ni a favor'}`;
+}
+function rumbo(e){
+  let h=null;
+  if(typeof e.webkitCompassHeading==='number'){      // iPhone
+    if(e.webkitCompassAccuracy<0)return aviso(true);
+    h=e.webkitCompassHeading;aviso(e.webkitCompassAccuracy>25);
+  }else if(e.absolute&&e.alpha!==null)h=360-e.alpha; // Android
+  if(h===null)return;
+  clearTimeout(vigia);
+  h+=screen.orientation?.angle??window.orientation??0;   // pantalla apaisada
+  H=H===null?h:H+corto(h-H)*.25;
+  giro=-H;
+  $('dial').style.transform=`rotate(${giro}deg)`;
+  relativo();
+}
+function aviso(b){$('cal').textContent=b?'Brújula poco precisa: mueve el móvil en forma de 8 y aléjalo de metales o imanes.':''}
+const EV='ondeviceorientationabsolute' in window?'deviceorientationabsolute':'deviceorientation';
+function parar(){
+  on=false;H=null;clearTimeout(vigia);removeEventListener(EV,rumbo);
+  document.body.classList.remove('brujula');$('dial').style.transform='';
+  $('bru').textContent='Activar brújula';$('bru').setAttribute('aria-pressed','false');
+}
+$('bru').addEventListener('click',async()=>{
+  if(on)return parar();
+  $('err').textContent='';
+  try{
+    const D=window.DeviceOrientationEvent;
+    if(!D)throw new Error('este dispositivo no tiene brújula.');
+    // iOS solo concede el permiso si se pide desde una pulsación
+    if(D.requestPermission&&await D.requestPermission()!=='granted')
+      throw new Error('permiso denegado. Cierra la página por completo, ábrela otra vez y pulsa Permitir.');
+    on=true;aviso(false);$('relT').textContent='Esperando a la brújula…';$('relD').textContent='';
+    document.body.classList.add('brujula');
+    $('bru').textContent='Desactivar brújula';$('bru').setAttribute('aria-pressed','true');
+    addEventListener(EV,rumbo);
+    vigia=setTimeout(()=>{parar();$('err').textContent='No llega señal de la brújula en este dispositivo.'},4000);
+  }catch(e){$('err').textContent='Brújula no disponible: '+e.message}
+});
 async function wind(lat,lon,label){
   $('err').textContent='';
   $('loc').textContent=label||`${lat.toFixed(3)}, ${lon.toFixed(3)}`;
@@ -72,6 +134,7 @@ async function wind(lat,lon,label){
     const r=await fetch(u);if(!r.ok)throw new Error('HTTP '+r.status);
     const c=(await r.json()).current;
     const d=c.wind_direction_10m,i=Math.round(d/22.5)%16;
+    W={d,v:c.wind_speed_10m};relativo();
     $('arrow').style.transform=`rotate(${d}deg)`;
     $('dir').textContent=P[i];
     $('deg').textContent=`${A[i]} · ${Math.round(d)}° · actualizado ${c.time.slice(11)} h local`;
