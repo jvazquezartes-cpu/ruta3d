@@ -2,6 +2,7 @@ name: Actualizar embalses
 on:
   schedule:
     - cron: "17 7 * * *"
+    - cron: "43 15 * * *"  # tarde: el MITECO publica los martes a mediodía
   workflow_dispatch:
 permissions:
   contents: write
@@ -12,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq mdbtools
       - run: |
-          curl -fsSL -A "Mozilla/5.0" -o bd.zip "https://www.miteco.gob.es/content/dam/miteco/es/agua/temas/evaluacion-de-los-recursos-hidricos/boletin-hidrologico/Historico-de-embalses/BD-Embalses.zip"
+          curl -fsSL --http1.1 --retry 5 --retry-all-errors --retry-delay 20 -A "Mozilla/5.0" -o bd.zip "https://www.miteco.gob.es/content/dam/miteco/es/agua/temas/evaluacion-de-los-recursos-hidricos/boletin-hidrologico/Historico-de-embalses/BD-Embalses.zip"
           mkdir bd && unzip -q bd.zip -d bd && ls -la bd
       - run: python3 embalses/tools/build.py "$(find bd -iname '*.mdb' -o -iname '*.accdb' | head -1)" embalses/data.json
       - run: |
